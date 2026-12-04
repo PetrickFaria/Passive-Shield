@@ -5,8 +5,10 @@ import br.com.passiveshield.config.ShieldConfig;
 import br.com.passiveshield.network.ShieldNetwork;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.living.LivingEntityUseItemEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
@@ -25,6 +27,13 @@ public final class ShieldEvents {
     public static void rightClick(PlayerInteractEvent.RightClickItem event) {
         if (ShieldItems.tier(event.getItemStack()) != 0) {
             event.setCancellationResult(InteractionResult.PASS);
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
+    public static void blockUseStart(LivingEntityUseItemEvent.Start event) {
+        if (event.getEntity() instanceof Player && ShieldItems.tier(event.getItem()) != 0) {
             event.setCanceled(true);
         }
     }
@@ -98,7 +107,7 @@ public final class ShieldEvents {
             return;
         }
         var protection = session.protection;
-        var snapshot = new ShieldNetwork.Snapshot(tier, (float) protection.fraction(), protection.stage(tier != 0),
+        var snapshot = new ShieldNetwork.Snapshot(tier, (float) protection.fraction(), protection.stage(tier != 0, player.getServer().getTickCount()),
                 ShieldNetwork.Settings.server());
         if (!snapshot.equals(session.lastSent)) {
             ShieldNetwork.send(player, snapshot);

@@ -22,12 +22,17 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - name: Build the production JAR and run unit tests
-        run: ./gradlew --no-daemon build gameTestClasses
+        run: bash scripts/ci-check.sh build gameTestClasses
       - name: Run the dedicated Forge GameTest server
         run: |
           mkdir -p run-gametest
           printf 'eula=true\n' > run-gametest/eula.txt
-          ./gradlew --no-daemon runGameTestServer
+          bash scripts/ci-check.sh runGameTestServer
+      - name: Check the HUD in a Forge client connected to a dedicated server
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y xvfb xauth python3-pil libgl1-mesa-dri
+          xvfb-run -a -s '-screen 0 1280x720x24' /usr/bin/python3 scripts/client_smoke.py
       - name: Check the archive and record its SHA-256
         working-directory: build/libs
         run: |
@@ -52,6 +57,10 @@ jobs:
             build/test-results/test
             run-gametest/logs/latest.log
             run-gametest/crash-reports
+            run-smoke/dedicated.log
+            run-smoke/client.log
+            run-smoke/client/crash-reports
+            run-smoke/screenshots
           if-no-files-found: ignore
 
   release:

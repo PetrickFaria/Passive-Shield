@@ -79,6 +79,15 @@ public final class Protection {
         return equipped ? Stage.REGENERATING : Stage.PARTIAL;
     }
 
+    public Stage stage(boolean equipped, int serverTick) {
+        Stage current = stage(equipped);
+        long ticksSinceHit = (long) serverTick - lastHitTick;
+        if (current == Stage.WAITING && ticksSinceHit >= 0 && ticksSinceHit < 4) {
+            return Stage.PARTIAL;
+        }
+        return current;
+    }
+
     public enum Stage {
         FULL, PARTIAL, WAITING, DEPLETED, REGENERATING
     }

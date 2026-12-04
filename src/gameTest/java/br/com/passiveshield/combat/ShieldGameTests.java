@@ -63,7 +63,8 @@ public final class ShieldGameTests {
         player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.SHIELD));
         var interact = new PlayerInteractEvent.RightClickItem(player, InteractionHand.OFF_HAND);
         helper.assertTrue(MinecraftForge.EVENT_BUS.post(interact), "Manual blocking interaction should be canceled");
-        helper.assertTrue(!player.isBlocking(), "Vanilla blocking should remain inactive");
+        player.startUsingItem(InteractionHand.OFF_HAND);
+        helper.assertTrue(!player.isUsingItem(), "Vanilla blocking should remain inactive");
         ShieldStorage.save(player, new Protection(1, 0, false));
         for (int angle = 0; angle < 360; angle += 90) {
             player.setYRot(angle);

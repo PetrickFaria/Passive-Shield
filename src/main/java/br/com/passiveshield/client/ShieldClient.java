@@ -2,6 +2,7 @@ package br.com.passiveshield.client;
 
 import br.com.passiveshield.PassiveShield;
 import br.com.passiveshield.ShieldItems;
+import br.com.passiveshield.combat.Protection;
 import br.com.passiveshield.config.ShieldConfig;
 import br.com.passiveshield.network.ShieldNetwork;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -70,7 +71,8 @@ public final class ShieldClient {
             return;
         }
         int x = Math.max(2, Math.min(width - barWidth - 2, (width - barWidth) / 2 + ShieldConfig.OFFSET_X.get()));
-        int maxY = height - Math.max(gui.leftHeight, gui.rightHeight) - 8;
+        int reserved = Math.max(72, Math.max(gui.leftHeight, gui.rightHeight));
+        int maxY = height - reserved - 8;
         if (maxY < 2) {
             return;
         }
@@ -94,7 +96,7 @@ public final class ShieldClient {
         if (fill > 0) {
             GuiComponent.fill(pose, x + 2, y + 2, x + 2 + fill, y + 4, blue);
             GuiComponent.fill(pose, x + 2, y + 2, x + 2 + fill, y + 3,
-                    snapshot.stage() == br.com.passiveshield.combat.Protection.Stage.REGENERATING
+                    snapshot.stage() == Protection.Stage.REGENERATING
                             ? 0xFF83D6F8 : blue | 0x00303000);
         }
     }
