@@ -36,6 +36,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y xvfb xauth python3-pil libgl1-mesa-dri
+          bash scripts/ci-check.sh ./gradlew --no-daemon -PclientSmoke prepareRunClient prepareRunServer genIntellijRuns smokeClasspaths
           bash scripts/ci-check.sh xvfb-run -a -s '-screen 0 1280x720x24' /usr/bin/python3 scripts/client_smoke.py
       - name: Check the archive and record its SHA-256
         working-directory: build/libs

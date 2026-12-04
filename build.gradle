@@ -26,13 +26,12 @@ minecraft {
         }
         client {
             if (project.hasProperty('clientSmoke')) {
-                boolean observer = project.hasProperty('observerSmoke')
-                workingDirectory project.file(observer ? 'run-smoke/observer' : 'run-smoke/client')
+                workingDirectory project.file('run-smoke/client')
                 mods {
                     passiveshield { source sourceSets.gameTest }
                 }
                 jvmArgs '-Xmx1G'
-                args '--username', (observer ? 'ShieldObserver' : 'ShieldTester'), '--server', '127.0.0.1', '--port', '25565',
+                args '--username', 'ShieldTester', '--server', '127.0.0.1', '--port', '25565',
                         '--width', '1280', '--height', '720'
             }
         }
@@ -67,3 +66,14 @@ tasks.withType(AbstractArchiveTask).configureEach {
     reproducibleFileOrder = true
 }
 tasks.named('jar') { finalizedBy 'reobfJar' }
+
+// Resolve the Forge launch classpaths once before the concurrent smoke-test JVMs start.
+tasks.register('smokeClasspaths') {
+    dependsOn 'classes', 'gameTestClasses'
+    doLast {
+        def directory = layout.buildDirectory.dir('smoke').get().asFile
+        directory.mkdirs()
+        new File(directory, 'server.classpath').text = sourceSets.main.runtimeClasspath.asPath
+        new File(directory, 'client.classpath').text = (sourceSets.main.runtimeClasspath + sourceSets.gameTest.runtimeClasspath).asPath
+    }
+}

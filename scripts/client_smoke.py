@@ -4,11 +4,13 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shlex
 import signal
 import socket
 import struct
 import subprocess
 import time
+from xml.etree import ElementTree
 
 from PIL import ImageGrab
 
@@ -66,15 +68,41 @@ class Console:
         return self.send(2, command).strip()
 
 
+def launch_settings(role):
+    project = str(Path.cwd())
+    for path in Path(".idea/runConfigurations").glob("*.xml"):
+        configuration = ElementTree.parse(path).find("configuration")
+        if configuration is None:
+            continue
+        options = {node.attrib["name"]: node.attrib["value"] for node in configuration.findall("option")}
+        working_dir = options.get("WORKING_DIRECTORY", "").replace("$PROJECT_DIR$", project)
+        if Path(working_dir) != (ROOT / role).resolve():
+            continue
+        environment = {node.attrib["name"]: node.attrib["value"].replace("$PROJECT_DIR$", project)
+                       for node in configuration.findall("envs/env")}
+        vm_args = shlex.split(options["VM_PARAMETERS"].replace("$PROJECT_DIR$", project))
+        args = shlex.split(options["PROGRAM_PARAMETERS"].replace("$PROJECT_DIR$", project))
+        classpath = Path(f"build/smoke/{role}.classpath").read_text().strip()
+        return vm_args, classpath, options["MAIN_CLASS_NAME"], args, environment
+    raise RuntimeError(f"Forge did not generate the {role} launch configuration")
+
+
 @contextlib.contextmanager
-def gradle(task, output, observer=False):
-    command = ["./gradlew", "--no-daemon", "-PclientSmoke", task]
+def minecraft(role, output, observer=False):
+    vm_args, classpath, main_class, args, environment = launch_settings(role)
+    directory = ROOT / role
     if observer:
-        command = ["xvfb-run", "-a", "-s", "-screen 0 1280x720x24", *command, "-PobserverSmoke"]
+        args[args.index("--username") + 1] = OBSERVER
+        directory = OBSERVER_CLIENT
+    java = Path(os.environ["JAVA_HOME"]) / "bin/java"
+    command = [str(java), *vm_args, "-cp", classpath, main_class, *args]
+    if observer:
+        command = ["xvfb-run", "-a", "-s", "-screen 0 1280x720x24", *command]
     with output.open("w") as log:
         process = subprocess.Popen(
             command,
             stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+            cwd=directory, env={**os.environ, **environment},
         )
         try:
             yield process
@@ -158,7 +186,7 @@ def stop_server(server, console):
 
 def defense_pose_checks(console, client, coordinates):
     configure_client(2, OBSERVER_CLIENT, "pt_br")
-    with gradle("runClient", ROOT / "observer.log", observer=True) as observer:
+    with minecraft("client", ROOT / "observer.log", observer=True) as observer:
         wait_for("the observing client joining", lambda: OBSERVER in console.command("list"), observer, 360)
         x, y, z = (float(number) for number in coordinates)
         console.command(f"gamemode spectator {OBSERVER}")
@@ -192,10 +220,10 @@ def defense_pose_checks(console, client, coordinates):
 
 def lifecycle_checks(password):
     configure_client(3)
-    with gradle("runServer", ROOT / "dedicated-restarted.log") as server:
+    with minecraft("server", ROOT / "dedicated-restarted.log") as server:
         console = wait_for("the restarted server", lambda: open_console(password), server, 180)
         with contextlib.closing(console.connection):
-            with gradle("runClient", ROOT / "client-reconnected.log") as client:
+            with minecraft("client", ROOT / "client-reconnected.log") as client:
                 wait_for("the client to reconnect", lambda: active_player(console), client, 360)
                 restored = charge(console)
                 wait_data = player_data(console, 'ForgeData."passiveshield:protection".wait')
@@ -258,9 +286,9 @@ def main():
     server_log = ROOT / "dedicated.log"
     client_log = ROOT / "client.log"
     try:
-        with gradle("runServer", server_log) as server:
+        with minecraft("server", server_log) as server:
             console = wait_for("the dedicated server's local console", lambda: open_console(password), server, 180)
-            with gradle("runClient", client_log) as client:
+            with minecraft("client", client_log) as client:
                 wait_for("the Forge client joining the server",
                          lambda: PLAYER in console.command("list"), client, 360)
                 console.command("gamerule doDaylightCycle false")
