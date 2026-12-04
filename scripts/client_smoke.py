@@ -2,6 +2,7 @@
 import contextlib
 import os
 from pathlib import Path
+import re
 import secrets
 import signal
 import socket
@@ -100,17 +101,100 @@ def open_console(password):
         return None
 
 
-def shield_bar(image):
-    """Find the blue fill below the dark top border at GUI scale 2."""
+def shield_bar(image, scale=2):
+    """Find the blue fill below the dark top border at the selected GUI scale."""
     pixels = image.convert("RGB")
     width, height = pixels.size
-    for x in range(width // 2 - 105, width // 2 - 65):
-        for y in range(height - 210, height - 110):
+    for x in range(width // 2 - 52 * scale, width // 2 - 33 * scale):
+        for y in range(height - 105 * scale, height - 55 * scale):
             if (pixels.getpixel((x, y)) == PROTECTION_BLUE
-                    and pixels.getpixel((x + 165, y)) == PROTECTION_BLUE
-                    and pixels.getpixel((x, y - 6)) == BORDER):
+                    and pixels.getpixel((x + 81 * scale, y)) == PROTECTION_BLUE
+                    and pixels.getpixel((x, y - 3 * scale)) == BORDER):
                 return True
     return False
+
+
+def configure_client(scale):
+    (CLIENT / "options.txt").write_text(
+        f"version:3120\nguiScale:{scale}\nfullscreen:true\npauseOnLostFocus:false\n"
+        "renderDistance:3\nsimulationDistance:3\nshowSubtitles:false\n"
+    )
+
+
+def player_data(console, path):
+    return console.command(f"data get entity {PLAYER} {path}")
+
+
+def charge(console):
+    result = player_data(console, 'ForgeData."passiveshield:protection".fraction')
+    value = re.search(r"(-?[0-9]+(?:[.][0-9]+)?(?:[eE][+-]?[0-9]+)?)d$", result)
+    return float(value[1]) if value else None
+
+
+def active_player(console):
+    return PLAYER in console.command("list")
+
+
+def expect_hud(client, description, scale=2):
+    def capture():
+        image = ImageGrab.grab()
+        return image if shield_bar(image, scale) else None
+
+    return wait_for(description, capture, client, 30)
+
+
+def stop_server(server, console):
+    with contextlib.suppress(ConnectionError):
+        console.command("stop")
+    if server.wait(timeout=60) != 0:
+        raise RuntimeError("The dedicated server failed to save and shut down")
+
+
+def lifecycle_checks(password):
+    configure_client(3)
+    with gradle("runServer", ROOT / "dedicated-restarted.log") as server:
+        console = wait_for("the restarted server", lambda: open_console(password), server, 180)
+        with contextlib.closing(console.connection):
+            with gradle("runClient", ROOT / "client-reconnected.log") as client:
+                wait_for("the client to reconnect", lambda: active_player(console), client, 360)
+                restored = charge(console)
+                wait_data = player_data(console, 'ForgeData."passiveshield:protection".wait')
+                remaining_wait = re.search(r" ([0-9]+)$", wait_data)
+                if restored is None or not 0 < restored < 1 or not remaining_wait or not int(remaining_wait[1]):
+                    raise RuntimeError(f"The saved charge and cooldown were not restored: {restored}, {wait_data}")
+                expect_hud(client, "a filled shield after reconnect at GUI scale 3", 3).save(
+                    SCREENSHOTS / "reconnected-scale-3.png")
+
+                position = player_data(console, "Pos")
+                coordinates = re.findall(r"(-?[0-9]+(?:[.][0-9]+)?(?:[eE][+-]?[0-9]+)?)d", position)
+                if len(coordinates) != 3:
+                    raise RuntimeError(f"Could not read the player's position: {position}")
+                console.command(f"gamemode spectator {PLAYER}")
+                console.command(f"execute in minecraft:the_nether run tp {PLAYER} 0 110 0")
+                wait_for("the player changing dimension",
+                         lambda: "the_nether" in player_data(console, "Dimension"), client, 15)
+                if charge(console) != 1:
+                    raise RuntimeError("Changing dimension discarded the shield charge")
+                console.command(f"execute in minecraft:overworld run tp {PLAYER} {' '.join(coordinates)}")
+                wait_for("the player returning to the Overworld",
+                         lambda: "overworld" in player_data(console, "Dimension"), client, 15)
+                console.command(f"gamemode survival {PLAYER}")
+                console.command("gamerule keepInventory true")
+                console.command("gamerule doImmediateRespawn true")
+                console.command(f"kill {PLAYER}")
+
+                def respawned_with_empty_charge():
+                    restored_charge = charge(console)
+                    return restored_charge is not None and restored_charge < 0.25
+
+                wait_for("the shield to reset after death and respawn", respawned_with_empty_charge, client, 12)
+                expect_hud(client, "the shield to refill after respawn at GUI scale 3", 3).save(
+                    SCREENSHOTS / "respawned-scale-3.png")
+            wait_for("the client to disconnect", lambda: not active_player(console), server, 20)
+            stop_server(server, console)
+    print("::notice title=World and player lifecycle::"
+          "Partial charge survived saving, restarting and reconnecting. Charge survived dimension changes "
+          "and reset on respawn. The client rendered the HUD at GUI scale 3.")
 
 
 def main():
@@ -125,16 +209,13 @@ def main():
         "level-type": "minecraft:flat", "difficulty": "peaceful", "max-tick-time": "120000",
     }
     (SERVER / "server.properties").write_text("".join(f"{key}={value}\n" for key, value in settings.items()))
-    (CLIENT / "options.txt").write_text(
-        "version:3120\nguiScale:2\nfullscreen:true\npauseOnLostFocus:false\n"
-        "renderDistance:3\nsimulationDistance:3\nshowSubtitles:false\n"
-    )
+    configure_client(2)
     server_log = ROOT / "dedicated.log"
     client_log = ROOT / "client.log"
     try:
         with gradle("runServer", server_log) as server:
             console = wait_for("the dedicated server's local console", lambda: open_console(password), server, 180)
-            with contextlib.closing(console.connection), gradle("runClient", client_log) as client:
+            with gradle("runClient", client_log) as client:
                 wait_for("the Forge client joining the server",
                          lambda: PLAYER in console.command("list"), client, 360)
                 console.command("gamerule doDaylightCycle false")
@@ -149,11 +230,7 @@ def main():
 
                     time.sleep(1)
 
-                    def screenshot_with_shield():
-                        image = ImageGrab.grab()
-                        return image if shield_bar(image) else None
-
-                    image = wait_for(f"the filled {item} HUD on the client", screenshot_with_shield, client, 30)
+                    image = expect_hud(client, f"the filled {item} HUD on the client")
                     width, height = image.size
                     center = width // 2
                     icon = image.convert("RGB").crop((center - 234, height - 38, center - 202, height - 6))
@@ -167,8 +244,26 @@ def main():
                 console.command(f"item replace entity {PLAYER} weapon.offhand with minecraft:air")
                 wait_for("the HUD to disappear after unequip", lambda: not shield_bar(ImageGrab.grab()), client, 10)
                 ImageGrab.grab().save(SCREENSHOTS / "unequipped.png")
+                # Equip the full shield again, reduce its charge and save the active cooldown.
+                console.command(f"item replace entity {PLAYER} weapon.offhand with {ITEMS[-1]}")
+                console.command("gamerule doFireTick false")
+                console.command(f"execute at {PLAYER} run setblock ~ ~ ~ minecraft:fire")
+
+                def light_damage_absorbed():
+                    remaining = charge(console)
+                    return remaining is not None and 0 < remaining < 1
+
+                wait_for("fire to drain part of the equipped shield", light_damage_absorbed, client, 12)
+                console.command(f"execute at {PLAYER} run setblock ~ ~ ~ minecraft:air")
+                console.command(f"effect give {PLAYER} minecraft:fire_resistance 30 0 true")
+            with contextlib.closing(console.connection):
+                wait_for("the client to disconnect", lambda: not active_player(console), server, 20)
+                stop_server(server, console)
+        lifecycle_checks(password)
     except Exception:
-        for report in (server_log, client_log):
+        with contextlib.suppress(OSError):
+            ImageGrab.grab().save(SCREENSHOTS / "failed.png")
+        for report in (server_log, client_log, ROOT / "dedicated-restarted.log", ROOT / "client-reconnected.log"):
             if report.exists():
                 print(f"--- {report} ---")
                 print("\n".join(report.read_text(errors="replace").splitlines()[-100:]))

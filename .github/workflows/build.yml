@@ -30,7 +30,9 @@ jobs:
           passed=$(grep -cF 'Passive Shield GameTest passed:' run-gametest/logs/latest.log)
           test "$passed" -eq 5
           printf '::notice title=Forge GameTests::%s tests passed on the dedicated server.\n' "$passed"
-      - name: Check the HUD in a Forge client connected to a dedicated server
+      - name: Check the HUD and player lifecycle in a Forge client on a dedicated server
+        env:
+          ALSOFT_DRIVERS: 'null'
         run: |
           sudo apt-get update -q
           sudo apt-get install -y xvfb xauth python3-pil libgl1-mesa-dri
@@ -60,8 +62,7 @@ jobs:
             build/test-results/test
             run-gametest/logs/latest.log
             run-gametest/crash-reports
-            run-smoke/dedicated.log
-            run-smoke/client.log
+            run-smoke/*.log
             run-smoke/client/crash-reports
             run-smoke/screenshots
           if-no-files-found: ignore
