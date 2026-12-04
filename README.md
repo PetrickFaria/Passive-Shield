@@ -29,6 +29,7 @@ As receitas de Madeira a Diamante usam o formato original do escudo, com
 uma barra de ferro no centro da primeira linha e seis unidades do material
 do nível. Para Netherita, combine o Escudo de Diamante e uma barra de
 netherita na bancada de ferraria. A transformação preserva os dados do item.
+As receitas são desbloqueadas ao obter o material principal do nível.
 
 Uma absorção positiva levanta o escudo por 10 ticks na renderização em
 terceira pessoa, inclusive para outros jogadores. Absorções consecutivas
@@ -38,7 +39,9 @@ Atualize cliente e servidor juntos para usar o novo protocolo de rede.
 
 A configuração de regras fica em
 `<mundo>/serverconfig/passiveshield-server.toml`. A visibilidade e os
-deslocamentos da barra ficam em `config/passiveshield-client.toml`.
+deslocamentos da barra ficam em `config/passiveshield-client.toml`. As opções
+`tier1` a `tier7` correspondem às posições da nova progressão, e valores
+personalizados já salvos continuam associados ao número do nível.
 
 ## Desenvolvimento
 

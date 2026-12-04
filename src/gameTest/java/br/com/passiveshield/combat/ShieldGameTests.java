@@ -13,6 +13,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.SimpleContainer;
@@ -67,6 +68,9 @@ public final class ShieldGameTests {
                     "No alternative recipe for " + name);
             if (tier > 1) {
                 check(!stack.isDamageableItem(), "Custom shield must have no durability");
+                var unlock = new ResourceLocation(PassiveShield.ID, "recipes/combat/" + name.getPath());
+                check(helper.getLevel().getServer().getAdvancements().getAdvancement(unlock) != null,
+                        "Custom recipe has a recipe book unlock");
             }
             if (tier < 7) {
                 check(recipe instanceof ShapedRecipe shaped && shaped.getWidth() == 3 && shaped.getHeight() == 3,
@@ -227,6 +231,9 @@ public final class ShieldGameTests {
             check(player.isUsingItem() && player.getUsedItemHand() == InteractionHand.MAIN_HAND && !player.isBlocking(),
                     "The defense pose does not change legitimate main-hand item use");
             near(speed, player.getAttributeValue(Attributes.MOVEMENT_SPEED), "Movement speed unchanged");
+            player.setItemInHand(InteractionHand.OFF_HAND, shield.copy());
+            ShieldEvents.tick(new TickEvent.PlayerTickEvent(TickEvent.Phase.END, player));
+            check(ShieldEvents.defenseTicks(player) == 0, "Replacing a shield clears its previous pose");
             player.receive(DamageSource.IN_FIRE, (float) ShieldConfig.capacity(ShieldItems.tier(shield)));
             check(ShieldEvents.defenseTicks(player) == 10 && ShieldStorage.load(player).depleted(),
                     "Partial absorption animates when it consumes the last charge");

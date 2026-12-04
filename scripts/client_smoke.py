@@ -120,9 +120,9 @@ def shield_bar(image, scale=2):
     return False
 
 
-def configure_client(scale, directory=CLIENT):
+def configure_client(scale, directory=CLIENT, locale="en_us"):
     (directory / "options.txt").write_text(
-        f"version:3120\nlang:en_us\nguiScale:{scale}\nfullscreen:true\npauseOnLostFocus:false\n"
+        f"version:3120\nlang:{locale}\nguiScale:{scale}\nfullscreen:true\npauseOnLostFocus:false\n"
         "renderDistance:3\nsimulationDistance:3\nshowSubtitles:false\n"
     )
 
@@ -157,7 +157,7 @@ def stop_server(server, console):
 
 
 def defense_pose_checks(console, client, coordinates):
-    configure_client(2, OBSERVER_CLIENT)
+    configure_client(2, OBSERVER_CLIENT, "pt_br")
     with gradle("runClient", ROOT / "observer.log", observer=True) as observer:
         wait_for("the observing client joining", lambda: OBSERVER in console.command("list"), observer, 360)
         x, y, z = (float(number) for number in coordinates)
@@ -186,7 +186,7 @@ def defense_pose_checks(console, client, coordinates):
                          client, 10)
                 (SCREENSHOTS / screenshot.name).write_bytes(screenshot.read_bytes())
     print("::notice title=Shield defense render::"
-          "Verified seven English tooltips, first-person hand rendering, front and rear third-person poses "
+          "Verified seven English and Brazilian Portuguese tooltips, first-person hand rendering, front and rear third-person poses "
           "during absorption, and the raised shield from a second player's client.")
 
 
@@ -242,6 +242,9 @@ def lifecycle_checks(password):
 def main():
     for directory in (SERVER, CLIENT, OBSERVER_CLIENT, SCREENSHOTS):
         directory.mkdir(parents=True, exist_ok=True)
+    for directory in (CLIENT, OBSERVER_CLIENT):
+        for marker in ("check-shield-pose", "shield-pose-passed"):
+            (directory / marker).unlink(missing_ok=True)
     password = secrets.token_hex(16)
     (SERVER / "eula.txt").write_text("eula=true\n")
     settings = {

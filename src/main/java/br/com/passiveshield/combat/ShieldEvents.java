@@ -6,6 +6,7 @@ import br.com.passiveshield.network.ShieldNetwork;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
@@ -49,10 +50,10 @@ public final class ShieldEvents {
         }
         var session = session(player);
         int tier = tier(player);
-        if (tier == 0) {
+        if (session.defenseShield != player.getOffhandItem()) {
             stopDefense(player);
-        } else {
-            session.defense.remaining(player.getServer().getTickCount());
+        } else if (session.defense.remaining(player.getServer().getTickCount()) == 0) {
+            session.defenseShield = ItemStack.EMPTY;
         }
         if (session.protection.tick(tier != 0, ShieldConfig.FILL_TIME.get(), player.getServer().getTickCount())) {
             ShieldStorage.save(player, session.protection);
@@ -77,6 +78,7 @@ public final class ShieldEvents {
                 ShieldConfig.PARTIAL_WAIT.get(), ShieldConfig.DEPLETED_WAIT.get(), player.getServer().getTickCount()));
         ShieldStorage.save(player, session.protection);
         if (absorbed) {
+            session.defenseShield = player.getOffhandItem();
             session.defense.start(player.getServer().getTickCount(), DefenseAnimation.DURATION_TICKS);
             if (canSync(player)) {
                 ShieldNetwork.broadcastPose(player, DefenseAnimation.DURATION_TICKS);
@@ -137,7 +139,7 @@ public final class ShieldEvents {
 
     static int defenseTicks(ServerPlayer player) {
         Session session = SESSIONS.get(player);
-        return session == null || tier(player) == 0 || !player.isAlive()
+        return session == null || session.defenseShield != player.getOffhandItem() || !player.isAlive()
                 ? 0 : session.defense.remaining(player.getServer().getTickCount());
     }
 
@@ -148,6 +150,9 @@ public final class ShieldEvents {
             if (canSync(player)) {
                 ShieldNetwork.broadcastPose(player, 0);
             }
+        }
+        if (session != null) {
+            session.defenseShield = ItemStack.EMPTY;
         }
     }
 
@@ -171,6 +176,7 @@ public final class ShieldEvents {
     private static final class Session {
         private final Protection protection;
         private final DefenseAnimation defense = new DefenseAnimation();
+        private ItemStack defenseShield = ItemStack.EMPTY;
         private ShieldNetwork.Snapshot lastSent;
 
         private Session(Protection protection) {

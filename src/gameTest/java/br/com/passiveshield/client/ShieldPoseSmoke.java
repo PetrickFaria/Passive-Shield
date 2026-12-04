@@ -46,7 +46,7 @@ public final class ShieldPoseSmoke {
         }
 
         if (!tooltipsChecked && ShieldNetwork.clientSnapshot() != null) {
-            checkTooltips();
+            checkTooltips(false);
             tooltipsChecked = true;
         }
         if (ShieldNetwork.hasClientPose(player.getId()) && !player.isUsingItem() && !player.isBlocking()) {
@@ -76,7 +76,13 @@ public final class ShieldPoseSmoke {
                 default -> rendered;
             };
         } else if (mc.player.getGameProfile().getName().equals(OBSERVER)) {
-            rendered = "multiplayer-observer";
+            if (!tooltipsChecked && ShieldNetwork.clientSnapshot() != null) {
+                checkTooltips(true);
+                tooltipsChecked = true;
+            }
+            if (tooltipsChecked) {
+                rendered = "multiplayer-observer";
+            }
         }
     }
 
@@ -118,19 +124,27 @@ public final class ShieldPoseSmoke {
         return Files.exists(REQUEST) && !Files.exists(DONE);
     }
 
-    private static void checkTooltips() {
+    private static void checkTooltips(boolean portuguese) {
         var stacks = NonNullList.<ItemStack>create();
         ShieldItems.TAB.fillItemList(stacks);
-        if (!stacks.get(0).getHoverName().getString().equals("Wooden Shield")) {
-            throw new IllegalStateException("Vanilla shield was not relabeled in the English client");
+        String wood = portuguese ? "Escudo de Madeira" : "Wooden Shield";
+        String stone = portuguese ? "Escudo de Pedra" : "Stone Shield";
+        if (!stacks.get(0).getHoverName().getString().equals(wood)
+                || !stacks.get(1).getHoverName().getString().equals(stone)) {
+            throw new IllegalStateException("Unexpected localized names for wooden and stone shields");
         }
         var minecraft = Minecraft.getInstance();
         for (int index = 0; index < stacks.size(); index++) {
             var tooltip = stacks.get(index).getTooltipLines(minecraft.player, TooltipFlag.Default.NORMAL);
             int tier = index + 1;
-            String hearts = tier % 2 == 0 ? Integer.toString(tier * 7 / 2) : (tier * 7 / 2) + ".5";
-            if (tooltip.stream().noneMatch(text -> text.getString().equals("Tier: " + tier))
-                    || tooltip.stream().noneMatch(text -> text.getString().equals("Protection: " + hearts + " hearts"))) {
+            String hearts = Integer.toString(tier * 7 / 2);
+            if (tier % 2 != 0) {
+                hearts += portuguese ? ",5" : ".5";
+            }
+            String tierLine = (portuguese ? "Nível: " : "Tier: ") + tier;
+            String capacityLine = portuguese ? "Proteção: " + hearts + " corações" : "Protection: " + hearts + " hearts";
+            if (tooltip.stream().noneMatch(text -> text.getString().equals(tierLine))
+                    || tooltip.stream().noneMatch(text -> text.getString().equals(capacityLine))) {
                 throw new IllegalStateException("Wrong tooltip for shield tier " + tier);
             }
         }
