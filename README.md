@@ -50,7 +50,7 @@ de interface. Confira o inventário, a aba criativa e cada modelo em primeira
 e terceira pessoa. Em um servidor dedicado, reconecte durante a espera, altere
 de dimensão e morra com um escudo equipado para conferir a sincronização.
 
-A compilação gera `build/libs/passiveshield-1.0.0.jar`. O workflow envia o
-JAR e o SHA-256 como artefatos e publica a versão ao receber a tag
-`v1.0.0` após os testes passarem. Crie a tag somente após revisar o resultado
-dos testes práticos.
+A compilação gera `build/libs/passiveshield-1.0.0.jar`. O workflow **Build and test** envia o
+JAR, o SHA-256 e as capturas do teste visual como artefatos. Após aprovar os
+resultados, execute **Publish release** em `main` com o ID da execução aprovada.
+O workflow publica o mesmo artefato em `v1.0.0` sem recompilar o mod.

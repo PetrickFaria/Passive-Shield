@@ -1,0 +1,48 @@
+name: Publish release
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: ID of the successful Build and test run for this commit
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency: release-v1.0.0
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify the build run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN: ${{ inputs.build_run }}
+        run: |
+          [[ "$BUILD_RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" |
+            jq -e --arg sha "$GITHUB_SHA" '
+              .path == ".github/workflows/build.yml"
+              and .head_sha == $sha
+              and .head_branch == "main"
+              and .event == "push"
+              and .conclusion == "success"
+            '
+      - uses: actions/download-artifact@v5
+        with:
+          name: passiveshield-1.0.0
+          run-id: ${{ inputs.build_run }}
+          github-token: ${{ github.token }}
+      - name: Publish the tested JAR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c passiveshield-1.0.0.jar.sha256
+          gh release create v1.0.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title 'Passive Shield 1.0.0' --generate-notes \
+            passiveshield-1.0.0.jar passiveshield-1.0.0.jar.sha256

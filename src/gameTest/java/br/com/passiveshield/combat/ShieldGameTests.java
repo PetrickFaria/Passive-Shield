@@ -8,6 +8,7 @@ import com.mojang.authlib.GameProfile;
 import io.netty.buffer.Unpooled;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
@@ -16,6 +17,8 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantments;
@@ -41,16 +44,16 @@ public final class ShieldGameTests {
         for (int index = 0; index < items.size(); index++) {
             int tier = index + 1;
             var stack = new ItemStack(items.get(index));
-            helper.assertTrue(ShieldItems.tier(stack) == tier, "Tier " + tier + " item identity");
-            near(helper, tier * 7, ShieldConfig.capacity(tier), "Tier capacity");
+            check(ShieldItems.tier(stack) == tier, "Tier " + tier + " item identity");
+            near(tier * 7, ShieldConfig.capacity(tier), "Tier capacity");
             if (tier > 1) {
                 var name = net.minecraftforge.registries.ForgeRegistries.ITEMS.getKey(stack.getItem());
                 var recipe = helper.getLevel().getRecipeManager().byKey(name).orElseThrow();
-                helper.assertTrue(recipe.getResultItem().is(stack.getItem()), "Craft output for " + name);
+                check(recipe.getResultItem().is(stack.getItem()), "Craft output for " + name);
                 var previous = new ItemStack(items.get(index - 1));
-                helper.assertTrue(recipe.getIngredients().stream().anyMatch(ingredient -> ingredient.test(previous)),
+                check(recipe.getIngredients().stream().anyMatch(ingredient -> ingredient.test(previous)),
                         "Recipe must upgrade the previous tier");
-                helper.assertTrue(!stack.isDamageableItem(), "Custom shield must have no durability");
+                check(!stack.isDamageableItem(), "Custom shield must have no durability");
             }
         }
         helper.succeed();
@@ -62,18 +65,18 @@ public final class ShieldGameTests {
         var attacker = new TestPlayer(helper.getLevel());
         player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.SHIELD));
         var interact = new PlayerInteractEvent.RightClickItem(player, InteractionHand.OFF_HAND);
-        helper.assertTrue(MinecraftForge.EVENT_BUS.post(interact), "Manual blocking interaction should be canceled");
+        check(MinecraftForge.EVENT_BUS.post(interact), "Manual blocking interaction should be canceled");
         player.startUsingItem(InteractionHand.OFF_HAND);
-        helper.assertTrue(!player.isUsingItem(), "Vanilla blocking should remain inactive");
+        check(!player.isUsingItem(), "Vanilla blocking should remain inactive");
         ShieldStorage.save(player, new Protection(1, 0, false));
         for (int angle = 0; angle < 360; angle += 90) {
             player.setYRot(angle);
             attacker.setPos(player.getX() + 2, player.getY(), player.getZ());
             player.receive(DamageSource.playerAttack(attacker), 1);
-            near(helper, 20, player.getHealth(), "All directions have equal protection");
-            near(helper, (7 - (angle / 90 + 1)) / 7.0, ShieldStorage.load(player).fraction(), "Single subtraction");
+            near(20, player.getHealth(), "All directions have equal protection");
+            near((7 - (angle / 90 + 1)) / 7.0, ShieldStorage.load(player).fraction(), "Single subtraction");
         }
-        helper.assertTrue(player.getOffhandItem().getDamageValue() == 0, "Passive absorption must not damage the shield");
+        check(player.getOffhandItem().getDamageValue() == 0, "Passive absorption must not damage the shield");
         helper.succeed();
     }
 
@@ -86,6 +89,10 @@ public final class ShieldGameTests {
             ItemStack chest = new ItemStack(Items.DIAMOND_CHESTPLATE);
             chest.enchant(Enchantments.ALL_DAMAGE_PROTECTION, 4);
             combatant.setItemSlot(EquipmentSlot.CHEST, chest);
+            // Fake players do not tick to apply inventory attribute modifiers.
+            var armor = (ArmorItem) chest.getItem();
+            combatant.getAttribute(Attributes.ARMOR).setBaseValue(armor.getDefense());
+            combatant.getAttribute(Attributes.ARMOR_TOUGHNESS).setBaseValue(armor.getToughness());
             combatant.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 200));
             combatant.setAbsorptionAmount(1);
         }
@@ -94,10 +101,10 @@ public final class ShieldGameTests {
         var source = DamageSource.playerAttack(attacker);
         player.receive(source, 10);
         control.receive(source, 6);
-        helper.assertTrue(control.getHealth() < 20 && control.getHealth() > 14, "Vanilla mitigation should apply");
-        near(helper, control.getHealth(), player.getHealth(), "Same health as vanilla with six raw damage");
-        near(helper, control.getAbsorptionAmount(), player.getAbsorptionAmount(), "Vanilla absorption");
-        helper.assertTrue(ShieldStorage.load(player).depleted(), "Protection must be depleted");
+        check(control.getHealth() < 20 && control.getHealth() > 14, "Vanilla mitigation should apply");
+        near(control.getHealth(), player.getHealth(), "Same health as vanilla with six raw damage");
+        near(control.getAbsorptionAmount(), player.getAbsorptionAmount(), "Vanilla absorption");
+        check(ShieldStorage.load(player).depleted(), "Protection must be depleted");
         helper.succeed();
     }
 
@@ -108,18 +115,18 @@ public final class ShieldGameTests {
         var explosion = new DamageSource("test_explosion") {}.setExplosion();
         for (var source : List.of(DamageSource.playerAttack(player), DamageSource.IN_FIRE, DamageSource.ON_FIRE,
                 DamageSource.LAVA, projectile, explosion)) {
-            helper.assertTrue(DamagePolicy.absorbs(source), "Allowed: " + source.getMsgId());
+            check(DamagePolicy.absorbs(source), "Allowed: " + source.getMsgId());
         }
         for (var source : List.of(DamageSource.FALL, DamageSource.STARVE, DamageSource.IN_WALL,
                 DamageSource.DROWN, DamageSource.OUT_OF_WORLD)) {
-            helper.assertTrue(!DamagePolicy.absorbs(source), "Ignored: " + source.getMsgId());
+            check(!DamagePolicy.absorbs(source), "Ignored: " + source.getMsgId());
         }
         player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.SHIELD));
         ShieldStorage.save(player, new Protection(0.5, 22, false));
         player.receive(DamageSource.FALL, 2);
-        near(helper, 18, player.getHealth(), "Ignored damage reaches health");
-        near(helper, 0.5, ShieldStorage.load(player).fraction(), "Ignored damage preserves charge");
-        helper.assertTrue(ShieldStorage.load(player).waitTicks() == 22, "Ignored damage preserves the timer");
+        near(18, player.getHealth(), "Ignored damage reaches health");
+        near(0.5, ShieldStorage.load(player).fraction(), "Ignored damage preserves charge");
+        check(ShieldStorage.load(player).waitTicks() == 22, "Ignored damage preserves the timer");
         helper.succeed();
     }
 
@@ -129,32 +136,38 @@ public final class ShieldGameTests {
         ShieldStorage.save(original, new Protection(0.25, 93, false));
         var reloaded = new TestPlayer(helper.getLevel());
         reloaded.load(original.saveWithoutId(new CompoundTag()));
-        near(helper, 0.25, ShieldStorage.load(reloaded).fraction(), "Player NBT persists charge");
-        helper.assertTrue(ShieldStorage.load(reloaded).waitTicks() == 93, "Player NBT persists timer");
+        near(0.25, ShieldStorage.load(reloaded).fraction(), "Player NBT persists charge");
+        check(ShieldStorage.load(reloaded).waitTicks() == 93, "Player NBT persists timer");
 
         var transfer = new TestPlayer(helper.getLevel());
         MinecraftForge.EVENT_BUS.post(new PlayerEvent.Clone(transfer, original, false));
-        near(helper, 0.25, ShieldStorage.load(transfer).fraction(), "Non-death clone preserves charge");
-        helper.assertTrue(ShieldStorage.load(transfer).waitTicks() == 93, "Non-death clone preserves timer");
+        near(0.25, ShieldStorage.load(transfer).fraction(), "Non-death clone preserves charge");
+        check(ShieldStorage.load(transfer).waitTicks() == 93, "Non-death clone preserves timer");
 
         var respawn = new TestPlayer(helper.getLevel());
         MinecraftForge.EVENT_BUS.post(new PlayerEvent.Clone(respawn, original, true));
-        near(helper, 0, ShieldStorage.load(respawn).fraction(), "Respawn starts empty");
-        helper.assertTrue(ShieldStorage.load(respawn).waitTicks() == 0, "Respawn begins initial recharge immediately");
+        near(0, ShieldStorage.load(respawn).fraction(), "Respawn starts empty");
+        check(ShieldStorage.load(respawn).waitTicks() == 0, "Respawn begins initial recharge immediately");
 
         var snapshot = new ShieldNetwork.Snapshot(4, 0.25F, Protection.Stage.WAITING, ShieldNetwork.Settings.server());
         var buffer = new FriendlyByteBuf(Unpooled.buffer());
         try {
             snapshot.encode(buffer);
-            helper.assertTrue(snapshot.equals(ShieldNetwork.Snapshot.decode(buffer)), "Snapshot should survive packet encoding");
+            check(snapshot.equals(ShieldNetwork.Snapshot.decode(buffer)), "Snapshot should survive packet encoding");
         } finally {
             buffer.release();
         }
         helper.succeed();
     }
 
-    private static void near(GameTestHelper helper, double expected, double actual, String message) {
-        helper.assertTrue(Math.abs(expected - actual) < TOLERANCE, message + ": " + expected + " vs " + actual);
+    private static void near(double expected, double actual, String message) {
+        check(Math.abs(expected - actual) < TOLERANCE, message + ": " + expected + " vs " + actual);
+    }
+
+    private static void check(boolean condition, String message) {
+        if (!condition) {
+            throw new GameTestAssertException(message);
+        }
     }
 
     private static final class TestPlayer extends FakePlayer {
