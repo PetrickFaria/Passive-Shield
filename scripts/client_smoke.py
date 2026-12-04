@@ -139,8 +139,9 @@ def main():
                          lambda: PLAYER in console.command("list"), client, 360)
                 console.command("gamerule doDaylightCycle false")
                 console.command("time set noon")
-                console.command(f"tp {PLAYER} 0 5 0")
+                console.command(f"execute at {PLAYER} run tp {PLAYER} ~ ~ ~ 0 0")
                 console.command(f"item replace entity {PLAYER} armor.chest with minecraft:iron_chestplate")
+                previous_icon = None
                 for item in ITEMS:
                     response = console.command(f"item replace entity {PLAYER} weapon.offhand with {item}")
                     if "Replaced" not in response:
@@ -153,6 +154,15 @@ def main():
                         return image if shield_bar(image) else None
 
                     image = wait_for(f"the filled {item} HUD on the client", screenshot_with_shield, client, 30)
+                    width, height = image.size
+                    center = width // 2
+                    icon = image.convert("RGB").crop((center - 234, height - 38, center - 202, height - 6))
+                    colors = list(icon.getdata())
+                    if sum(r > 120 and b > 120 and g < 30 and abs(r - b) < 30 for r, g, b in colors) > 10:
+                        raise RuntimeError(f"{item} displayed a missing-texture pattern")
+                    if previous_icon and sum(a != b for a, b in zip(colors, previous_icon)) < 50:
+                        raise RuntimeError(f"{item} did not show a distinct off-hand icon")
+                    previous_icon = colors
                     image.save(SCREENSHOTS / f"{item.split(':')[1]}.png")
                 console.command(f"item replace entity {PLAYER} weapon.offhand with minecraft:air")
                 wait_for("the HUD to disappear after unequip", lambda: not shield_bar(ImageGrab.grab()), client, 10)
@@ -163,7 +173,8 @@ def main():
                 print(f"--- {report} ---")
                 print("\n".join(report.read_text(errors="replace").splitlines()[-100:]))
         raise
-    print("The dedicated server and Forge client displayed six full shield HUDs and hid the HUD after unequip.")
+    print("::notice title=Forge client and dedicated server::"
+          "Six filled HUDs and distinct item icons rendered. The HUD disappeared after unequip.")
 
 
 if __name__ == "__main__":

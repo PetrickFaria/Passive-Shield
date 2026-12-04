@@ -27,6 +27,9 @@ jobs:
           mkdir -p run-gametest
           printf 'eula=true\n' > run-gametest/eula.txt
           bash scripts/ci-check.sh ./gradlew --no-daemon runGameTestServer
+          passed=$(grep -cF 'Passive Shield GameTest passed:' run-gametest/logs/latest.log)
+          test "$passed" -eq 5
+          printf '::notice title=Forge GameTests::%s tests passed on the dedicated server.\n' "$passed"
       - name: Check the HUD in a Forge client connected to a dedicated server
         run: |
           sudo apt-get update -q

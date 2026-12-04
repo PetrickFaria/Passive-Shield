@@ -5,6 +5,7 @@ import br.com.passiveshield.ShieldItems;
 import br.com.passiveshield.config.ShieldConfig;
 import br.com.passiveshield.network.ShieldNetwork;
 import com.mojang.authlib.GameProfile;
+import com.mojang.logging.LogUtils;
 import io.netty.buffer.Unpooled;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -56,7 +57,7 @@ public final class ShieldGameTests {
                 check(!stack.isDamageableItem(), "Custom shield must have no durability");
             }
         }
-        helper.succeed();
+        passed(helper, "registrationAndRecipes");
     }
 
     @GameTest(template = "empty")
@@ -77,7 +78,7 @@ public final class ShieldGameTests {
             near((7 - (angle / 90 + 1)) / 7.0, ShieldStorage.load(player).fraction(), "Single subtraction");
         }
         check(player.getOffhandItem().getDamageValue() == 0, "Passive absorption must not damage the shield");
-        helper.succeed();
+        passed(helper, "vanillaUseAndFacing");
     }
 
     @GameTest(template = "empty")
@@ -105,7 +106,7 @@ public final class ShieldGameTests {
         near(control.getHealth(), player.getHealth(), "Same health as vanilla with six raw damage");
         near(control.getAbsorptionAmount(), player.getAbsorptionAmount(), "Vanilla absorption");
         check(ShieldStorage.load(player).depleted(), "Protection must be depleted");
-        helper.succeed();
+        passed(helper, "vanillaMitigation");
     }
 
     @GameTest(template = "empty")
@@ -127,7 +128,7 @@ public final class ShieldGameTests {
         near(18, player.getHealth(), "Ignored damage reaches health");
         near(0.5, ShieldStorage.load(player).fraction(), "Ignored damage preserves charge");
         check(ShieldStorage.load(player).waitTicks() == 22, "Ignored damage preserves the timer");
-        helper.succeed();
+        passed(helper, "damageClassification");
     }
 
     @GameTest(template = "empty")
@@ -157,7 +158,12 @@ public final class ShieldGameTests {
         } finally {
             buffer.release();
         }
+        passed(helper, "playerPersistenceAndProtocol");
+    }
+
+    private static void passed(GameTestHelper helper, String name) {
         helper.succeed();
+        LogUtils.getLogger().info("Passive Shield GameTest passed: {}", name);
     }
 
     private static void near(double expected, double actual, String message) {
