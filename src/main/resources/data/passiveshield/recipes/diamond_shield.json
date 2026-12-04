@@ -1,16 +1,16 @@
 {
   "type": "minecraft:crafting_shaped",
   "pattern": [
+    "MFM",
     "MMM",
-    "MSM",
     " M "
   ],
   "key": {
     "M": {
       "item": "minecraft:diamond"
     },
-    "S": {
-      "item": "passiveshield:emerald_shield"
+    "F": {
+      "item": "minecraft:iron_ingot"
     }
   },
   "result": {

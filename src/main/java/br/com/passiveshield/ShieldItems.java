@@ -27,12 +27,13 @@ public final class ShieldItems {
         }
     };
 
+    public static final RegistryObject<Item> STONE = register("stone_shield");
     public static final RegistryObject<Item> IRON = register("iron_shield");
     public static final RegistryObject<Item> GOLD = register("gold_shield");
     public static final RegistryObject<Item> EMERALD = register("emerald_shield");
     public static final RegistryObject<Item> DIAMOND = register("diamond_shield");
     public static final RegistryObject<Item> NETHERITE = register("netherite_shield");
-    private static final List<RegistryObject<Item>> TIERS = List.of(IRON, GOLD, EMERALD, DIAMOND, NETHERITE);
+    private static final List<RegistryObject<Item>> TIERS = List.of(STONE, IRON, GOLD, EMERALD, DIAMOND, NETHERITE);
 
     private ShieldItems() {}
 

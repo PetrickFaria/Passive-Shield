@@ -7,6 +7,7 @@ import br.com.passiveshield.network.ShieldNetwork;
 import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
 import io.netty.buffer.Unpooled;
+import net.minecraft.core.NonNullList;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestAssertException;
@@ -14,6 +15,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -22,9 +24,13 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.ShapedRecipe;
+import net.minecraft.world.item.crafting.UpgradeRecipe;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.network.chat.Component;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.FakePlayer;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.gametest.GameTestHolder;
@@ -40,21 +46,59 @@ public final class ShieldGameTests {
 
     @GameTest(template = "empty")
     public static void tierRegistrationAndRecipes(GameTestHelper helper) {
-        var items = List.of(Items.SHIELD, ShieldItems.IRON.get(), ShieldItems.GOLD.get(), ShieldItems.EMERALD.get(),
-                ShieldItems.DIAMOND.get(), ShieldItems.NETHERITE.get());
+        var items = List.of(Items.SHIELD, ShieldItems.STONE.get(), ShieldItems.IRON.get(), ShieldItems.GOLD.get(),
+                ShieldItems.EMERALD.get(), ShieldItems.DIAMOND.get(), ShieldItems.NETHERITE.get());
+        var materials = List.of(Items.OAK_PLANKS, Items.COBBLESTONE, Items.IRON_INGOT,
+                Items.GOLD_INGOT, Items.EMERALD, Items.DIAMOND);
+        var tab = NonNullList.<ItemStack>create();
+        ShieldItems.TAB.fillItemList(tab);
+        check(tab.size() == 7, "Exactly seven shields in the creative tab");
+        var recipes = helper.getLevel().getRecipeManager();
         for (int index = 0; index < items.size(); index++) {
             int tier = index + 1;
             var stack = new ItemStack(items.get(index));
-            check(ShieldItems.tier(stack) == tier, "Tier " + tier + " item identity");
+            check(ShieldItems.tier(stack) == tier && tab.get(index).is(stack.getItem()), "Tier and creative order");
             near(tier * 7, ShieldConfig.capacity(tier), "Tier capacity");
+            var name = net.minecraftforge.registries.ForgeRegistries.ITEMS.getKey(stack.getItem());
+            var recipe = recipes.byKey(name).orElseThrow();
+            check(recipe.getResultItem().is(stack.getItem()) && recipe.getResultItem().getCount() == 1,
+                    "Exactly one crafted shield for " + name);
+            check(recipes.getRecipes().stream().filter(r -> r.getResultItem().is(stack.getItem())).count() == 1,
+                    "No alternative recipe for " + name);
             if (tier > 1) {
-                var name = net.minecraftforge.registries.ForgeRegistries.ITEMS.getKey(stack.getItem());
-                var recipe = helper.getLevel().getRecipeManager().byKey(name).orElseThrow();
-                check(recipe.getResultItem().is(stack.getItem()), "Craft output for " + name);
-                var previous = new ItemStack(items.get(index - 1));
-                check(recipe.getIngredients().stream().anyMatch(ingredient -> ingredient.test(previous)),
-                        "Recipe must upgrade the previous tier");
                 check(!stack.isDamageableItem(), "Custom shield must have no durability");
+            }
+            if (tier < 7) {
+                check(recipe instanceof ShapedRecipe shaped && shaped.getWidth() == 3 && shaped.getHeight() == 3,
+                        "Three by three vanilla shield shape");
+                for (int slot = 0; slot < 9; slot++) {
+                    var ingredient = recipe.getIngredients().get(slot);
+                    if (slot == 6 || slot == 8) {
+                        check(ingredient.isEmpty(), "Empty lower corner");
+                    } else {
+                        var expected = slot == 1 ? Items.IRON_INGOT : materials.get(index);
+                        check(ingredient.test(new ItemStack(expected)), "Correct ingredient in slot " + slot);
+                        if (tier == 1 && slot != 1) {
+                            check(ingredient.test(new ItemStack(Items.BIRCH_PLANKS)), "Vanilla accepts different planks");
+                        } else {
+                            check(ingredient.getItems().length == 1, "Only the exact material for " + name);
+                        }
+                    }
+                }
+            } else {
+                check(recipe instanceof UpgradeRecipe, "Netherite uses Minecraft 1.19.2 smithing");
+                var diamond = new ItemStack(ShieldItems.DIAMOND.get());
+                diamond.setHoverName(Component.literal("Keepsake"));
+                diamond.enchant(Enchantments.VANISHING_CURSE, 1);
+                diamond.getOrCreateTag().putInt("example", 73);
+                var input = new SimpleContainer(diamond, new ItemStack(Items.NETHERITE_INGOT));
+                check(((UpgradeRecipe) recipe).matches(input, helper.getLevel()), "Diamond shield and netherite match");
+                check(!((UpgradeRecipe) recipe).matches(new SimpleContainer(diamond, new ItemStack(Items.IRON_INGOT)),
+                        helper.getLevel()), "Iron is not a smithing addition");
+                ItemStack upgraded = ((UpgradeRecipe) recipe).assemble(input);
+                check(upgraded.is(stack.getItem()) && upgraded.getCount() == 1
+                        && diamond.getTag().equals(upgraded.getTag()) && diamond.getTag() != upgraded.getTag(),
+                        "Smithing copies the name, enchantment and compatible data");
             }
         }
         passed(helper, "registrationAndRecipes");
@@ -98,7 +142,7 @@ public final class ShieldGameTests {
             combatant.setAbsorptionAmount(1);
         }
         player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(ShieldItems.IRON.get()));
-        ShieldStorage.save(player, new Protection(4.0 / 14, 0, false));
+        ShieldStorage.save(player, new Protection(4.0 / 21, 0, false));
         var source = DamageSource.playerAttack(attacker);
         player.receive(source, 10);
         control.receive(source, 6);
@@ -128,6 +172,7 @@ public final class ShieldGameTests {
         near(18, player.getHealth(), "Ignored damage reaches health");
         near(0.5, ShieldStorage.load(player).fraction(), "Ignored damage preserves charge");
         check(ShieldStorage.load(player).waitTicks() == 22, "Ignored damage preserves the timer");
+        check(ShieldEvents.defenseTicks(player) == 0, "Ignored damage does not animate");
         passed(helper, "damageClassification");
     }
 
@@ -155,10 +200,47 @@ public final class ShieldGameTests {
         try {
             snapshot.encode(buffer);
             check(snapshot.equals(ShieldNetwork.Snapshot.decode(buffer)), "Snapshot should survive packet encoding");
+            var pose = new ShieldNetwork.DefensePose(42, 10);
+            pose.encode(buffer);
+            check(pose.equals(ShieldNetwork.DefensePose.decode(buffer)), "Observer pose should survive packet encoding");
         } finally {
             buffer.release();
         }
         passed(helper, "playerPersistenceAndProtocol");
+    }
+
+    @GameTest(template = "empty")
+    public static void absorbedHitsDriveOnlyTheVisualTimer(GameTestHelper helper) {
+        var tab = NonNullList.<ItemStack>create();
+        ShieldItems.TAB.fillItemList(tab);
+        for (ItemStack shield : tab) {
+            var player = new TestPlayer(helper.getLevel());
+            player.setItemInHand(InteractionHand.OFF_HAND, shield);
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BOW));
+            player.startUsingItem(InteractionHand.MAIN_HAND);
+            check(player.isUsingItem(), "Main-hand use starts");
+            double speed = player.getAttributeValue(Attributes.MOVEMENT_SPEED);
+            ShieldStorage.save(player, new Protection(1, 0, false));
+            player.receive(DamageSource.IN_FIRE, 1);
+            check(ShieldEvents.defenseTicks(player) == 10, "Every tier animates after a fully absorbed hit");
+            near(20, player.getHealth(), "Fully absorbed hit leaves health unchanged");
+            check(player.isUsingItem() && player.getUsedItemHand() == InteractionHand.MAIN_HAND && !player.isBlocking(),
+                    "The defense pose does not change legitimate main-hand item use");
+            near(speed, player.getAttributeValue(Attributes.MOVEMENT_SPEED), "Movement speed unchanged");
+            player.receive(DamageSource.IN_FIRE, (float) ShieldConfig.capacity(ShieldItems.tier(shield)));
+            check(ShieldEvents.defenseTicks(player) == 10 && ShieldStorage.load(player).depleted(),
+                    "Partial absorption animates when it consumes the last charge");
+            check(ShieldStorage.load(player).waitTicks() == 300, "Spillover still starts the depleted cooldown");
+            near(19, player.getHealth(), "One point of overflow is applied once");
+            player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+            ShieldEvents.tick(new TickEvent.PlayerTickEvent(TickEvent.Phase.END, player));
+            player.setItemInHand(InteractionHand.OFF_HAND, shield);
+            check(ShieldEvents.defenseTicks(player) == 0, "Re-equipping does not restore a pose");
+            player.receive(DamageSource.IN_FIRE, 1);
+            check(ShieldEvents.defenseTicks(player) == 0, "An already empty shield does not animate");
+            near(18, player.getHealth(), "An already empty shield does not absorb damage");
+        }
+        passed(helper, "visualTimer");
     }
 
     private static void passed(GameTestHelper helper, String name) {

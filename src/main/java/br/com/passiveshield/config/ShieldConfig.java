@@ -1,5 +1,6 @@
 package br.com.passiveshield.config;
 
+import br.com.passiveshield.combat.ShieldProgression;
 import net.minecraftforge.common.ForgeConfigSpec;
 
 import java.util.ArrayList;
@@ -24,8 +25,8 @@ public final class ShieldConfig {
     static {
         ForgeConfigSpec.Builder server = new ForgeConfigSpec.Builder();
         server.push("protection");
-        for (int tier = 1; tier <= 6; tier++) {
-            CAPACITIES.add(server.defineInRange("tier" + tier, tier * 7.0, 0.01, 10_000.0));
+        for (int tier = 1; tier <= ShieldProgression.CAPACITIES.size(); tier++) {
+            CAPACITIES.add(server.defineInRange("tier" + tier, ShieldProgression.CAPACITIES.get(tier - 1), 0.01, 10_000.0));
         }
         PARTIAL_WAIT = server.defineInRange("partialWaitTicks", 100, 0, 72_000);
         DEPLETED_WAIT = server.defineInRange("depletedWaitTicks", 300, 0, 72_000);

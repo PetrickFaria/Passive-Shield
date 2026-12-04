@@ -6,12 +6,13 @@ e no servidor dedicado.
 
 | Nível | Escudo | Pontos | Corações |
 | --- | --- | ---: | ---: |
-| 1 | Normal (vanilla) | 7 | 3,5 |
-| 2 | Ferro | 14 | 7 |
-| 3 | Ouro | 21 | 10,5 |
-| 4 | Esmeralda | 28 | 14 |
-| 5 | Diamante | 35 | 17,5 |
-| 6 | Netherita | 42 | 21 |
+| 1 | Madeira (vanilla) | 7 | 3,5 |
+| 2 | Pedra | 14 | 7 |
+| 3 | Ferro | 21 | 10,5 |
+| 4 | Ouro | 28 | 14 |
+| 5 | Esmeralda | 35 | 17,5 |
+| 6 | Diamante | 42 | 21 |
+| 7 | Netherita | 49 | 24,5 |
 
 Equipe um escudo na mão secundária para carregar a barra de proteção. Após um
 dano compatível, o carregamento aguarda 100 ticks se houver carga restante ou
@@ -23,6 +24,17 @@ O jogador conserva a proporção de carga e o tempo de espera ao trocar de
 escudo. Durante a sessão, os ticks de espera também transcorrem com a mão
 secundária vazia. A carga só regenera com um escudo equipado. O estado salvo
 mantém a carga e a espera restante entre sessões, e a morte zera ambos.
+
+As receitas de Madeira a Diamante usam o formato original do escudo, com
+uma barra de ferro no centro da primeira linha e seis unidades do material
+do nível. Para Netherita, combine o Escudo de Diamante e uma barra de
+netherita na bancada de ferraria. A transformação preserva os dados do item.
+
+Uma absorção positiva levanta o escudo por 10 ticks na renderização em
+terceira pessoa, inclusive para outros jogadores. Absorções consecutivas
+reiniciam essa duração. A mão secundária permanece na pose normal em primeira
+pessoa, e o uso legítimo de itens tem prioridade sobre a pose do escudo.
+Atualize cliente e servidor juntos para usar o novo protocolo de rede.
 
 A configuração de regras fica em
 `<mundo>/serverconfig/passiveshield-server.toml`. A visibilidade e os
@@ -50,7 +62,7 @@ de interface. Confira o inventário, a aba criativa e cada modelo em primeira
 e terceira pessoa. Em um servidor dedicado, reconecte durante a espera, altere
 de dimensão e morra com um escudo equipado para conferir a sincronização.
 
-A compilação gera `build/libs/passiveshield-1.0.0.jar`. O workflow **Build and test** envia o
+A compilação gera `build/libs/passiveshield-1.1.0.jar`. O workflow **Build and test** envia o
 JAR, o SHA-256 e as capturas do teste visual como artefatos. Após aprovar os
 resultados, execute **Publish release** em `main` com o ID da execução aprovada.
-O workflow publica o mesmo artefato em `v1.0.0` sem recompilar o mod.
+O workflow publica o mesmo artefato em `v1.1.0` sem recompilar o mod.

@@ -1,16 +1,16 @@
 {
   "type": "minecraft:crafting_shaped",
   "pattern": [
+    "MFM",
     "MMM",
-    " S ",
-    "M M"
+    " M "
   ],
   "key": {
     "M": {
       "item": "minecraft:gold_ingot"
     },
-    "S": {
-      "item": "passiveshield:iron_shield"
+    "F": {
+      "item": "minecraft:iron_ingot"
     }
   },
   "result": {

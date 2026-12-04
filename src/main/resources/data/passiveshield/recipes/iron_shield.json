@@ -1,16 +1,13 @@
 {
   "type": "minecraft:crafting_shaped",
   "pattern": [
-    " M ",
-    "MSM",
+    "MMM",
+    "MMM",
     " M "
   ],
   "key": {
     "M": {
       "item": "minecraft:iron_ingot"
-    },
-    "S": {
-      "item": "minecraft:shield"
     }
   },
   "result": {

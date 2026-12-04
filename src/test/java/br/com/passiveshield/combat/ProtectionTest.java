@@ -10,7 +10,7 @@ class ProtectionTest {
     private static final double PRECISION = 1e-10;
 
     @ParameterizedTest
-    @ValueSource(ints = {7, 14, 21, 28, 35, 42})
+    @ValueSource(ints = {7, 14, 21, 28, 35, 42, 49})
     void startsEmptyAndReachesTierCapacityAtTick200(int capacity) {
         var protection = new Protection();
         assertEquals(0, protection.fraction());

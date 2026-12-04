@@ -8,6 +8,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingEntityUseItemEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
@@ -48,6 +49,11 @@ public final class ShieldEvents {
         }
         var session = session(player);
         int tier = tier(player);
+        if (tier == 0) {
+            stopDefense(player);
+        } else {
+            session.defense.remaining(player.getServer().getTickCount());
+        }
         if (session.protection.tick(tier != 0, ShieldConfig.FILL_TIME.get(), player.getServer().getTickCount())) {
             ShieldStorage.save(player, session.protection);
         }
@@ -65,10 +71,36 @@ public final class ShieldEvents {
             return;
         }
         var session = session(player);
+        // Positive finite incoming damage always absorbs something when charge is positive.
+        boolean absorbed = session.protection.fraction() > 0;
         event.setAmount(session.protection.absorb(event.getAmount(), ShieldConfig.capacity(tier),
                 ShieldConfig.PARTIAL_WAIT.get(), ShieldConfig.DEPLETED_WAIT.get(), player.getServer().getTickCount()));
         ShieldStorage.save(player, session.protection);
+        if (absorbed) {
+            session.defense.start(player.getServer().getTickCount(), DefenseAnimation.DURATION_TICKS);
+            if (canSync(player)) {
+                ShieldNetwork.broadcastPose(player, DefenseAnimation.DURATION_TICKS);
+            }
+        }
         sync(player, session, tier);
+    }
+
+    @SubscribeEvent
+    public static void startTracking(PlayerEvent.StartTracking event) {
+        if (event.getEntity() instanceof ServerPlayer observer && canSync(observer)
+                && event.getTarget() instanceof ServerPlayer target) {
+            int remaining = defenseTicks(target);
+            if (remaining > 0) {
+                ShieldNetwork.sendPose(observer, target, remaining);
+            }
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void death(LivingDeathEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            stopDefense(player);
+        }
     }
 
     @SubscribeEvent
@@ -90,6 +122,7 @@ public final class ShieldEvents {
     @SubscribeEvent
     public static void dimensionChanged(PlayerEvent.PlayerChangedDimensionEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
+            stopDefense(player);
             session(player).lastSent = null;
         }
     }
@@ -102,8 +135,28 @@ public final class ShieldEvents {
         return SESSIONS.computeIfAbsent(player, key -> new Session(ShieldStorage.load(key)));
     }
 
+    static int defenseTicks(ServerPlayer player) {
+        Session session = SESSIONS.get(player);
+        return session == null || tier(player) == 0 || !player.isAlive()
+                ? 0 : session.defense.remaining(player.getServer().getTickCount());
+    }
+
+    private static void stopDefense(ServerPlayer player) {
+        Session session = SESSIONS.get(player);
+        if (session != null && session.defense.remaining(player.getServer().getTickCount()) > 0) {
+            session.defense.clear();
+            if (canSync(player)) {
+                ShieldNetwork.broadcastPose(player, 0);
+            }
+        }
+    }
+
+    private static boolean canSync(ServerPlayer player) {
+        return player.connection != null && !(player instanceof FakePlayer);
+    }
+
     private static void sync(ServerPlayer player, Session session, int tier) {
-        if (player.connection == null || player instanceof FakePlayer) {
+        if (!canSync(player)) {
             return;
         }
         var protection = session.protection;
@@ -117,6 +170,7 @@ public final class ShieldEvents {
 
     private static final class Session {
         private final Protection protection;
+        private final DefenseAnimation defense = new DefenseAnimation();
         private ShieldNetwork.Snapshot lastSent;
 
         private Session(Protection protection) {

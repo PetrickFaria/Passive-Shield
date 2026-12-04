@@ -15,13 +15,16 @@ from PIL import ImageGrab
 ROOT = Path("run-smoke")
 SERVER = ROOT / "server"
 CLIENT = ROOT / "client"
+OBSERVER_CLIENT = ROOT / "observer"
 SCREENSHOTS = ROOT / "screenshots"
 PLAYER = "ShieldTester"
+OBSERVER = "ShieldObserver"
 PORT = 25575
 PROTECTION_BLUE = (54, 157, 245)
 BORDER = (16, 20, 29)
 ITEMS = [
     "minecraft:shield",
+    "passiveshield:stone_shield",
     "passiveshield:iron_shield",
     "passiveshield:gold_shield",
     "passiveshield:emerald_shield",
@@ -64,10 +67,13 @@ class Console:
 
 
 @contextlib.contextmanager
-def gradle(task, output):
+def gradle(task, output, observer=False):
+    command = ["./gradlew", "--no-daemon", "-PclientSmoke", task]
+    if observer:
+        command = ["xvfb-run", "-a", "-s", "-screen 0 1280x720x24", *command, "-PobserverSmoke"]
     with output.open("w") as log:
         process = subprocess.Popen(
-            ["./gradlew", "--no-daemon", "-PclientSmoke", task],
+            command,
             stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
         )
         try:
@@ -114,9 +120,9 @@ def shield_bar(image, scale=2):
     return False
 
 
-def configure_client(scale):
-    (CLIENT / "options.txt").write_text(
-        f"version:3120\nguiScale:{scale}\nfullscreen:true\npauseOnLostFocus:false\n"
+def configure_client(scale, directory=CLIENT):
+    (directory / "options.txt").write_text(
+        f"version:3120\nlang:en_us\nguiScale:{scale}\nfullscreen:true\npauseOnLostFocus:false\n"
         "renderDistance:3\nsimulationDistance:3\nshowSubtitles:false\n"
     )
 
@@ -150,6 +156,40 @@ def stop_server(server, console):
         raise RuntimeError("The dedicated server failed to save and shut down")
 
 
+def defense_pose_checks(console, client, coordinates):
+    configure_client(2, OBSERVER_CLIENT)
+    with gradle("runClient", ROOT / "observer.log", observer=True) as observer:
+        wait_for("the observing client joining", lambda: OBSERVER in console.command("list"), observer, 360)
+        x, y, z = (float(number) for number in coordinates)
+        console.command(f"gamemode spectator {OBSERVER}")
+        console.command(f"tp {OBSERVER} {x} {y} {z + 4} 180 0")
+        console.command(f"tp {PLAYER} {x} {y} {z} 0 0")
+        time.sleep(2)  # Allow the observing client to load chunks and start tracking the target.
+        (CLIENT / "check-shield-pose").touch()
+        (OBSERVER_CLIENT / "check-shield-pose").touch()
+        console.command(f"effect clear {PLAYER} minecraft:fire_resistance")
+        console.command(f"execute at {PLAYER} run setblock ~ ~ ~ minecraft:fire")
+        local_passed = CLIENT / "shield-pose-passed"
+        observer_passed = OBSERVER_CLIENT / "shield-pose-passed"
+        wait_for("the defending player to render all three camera modes during absorption",
+                 local_passed.exists, client, 20)
+        wait_for("another client to render the defending player's raised shield", observer_passed.exists, observer, 20)
+        console.command(f"execute at {PLAYER} run setblock ~ ~ ~ minecraft:air")
+        console.command(f"effect give {PLAYER} minecraft:fire_resistance 30 0 true")
+        for directory, shots in (
+            (CLIENT, ["first-person", "third-person-back", "third-person-front"]),
+            (OBSERVER_CLIENT, ["multiplayer-observer"]),
+        ):
+            for shot in shots:
+                screenshot = directory / "screenshots" / f"shield-{shot}.png"
+                wait_for(shot + " screenshot", lambda: screenshot.exists() and screenshot.stat().st_size > 0,
+                         client, 10)
+                (SCREENSHOTS / screenshot.name).write_bytes(screenshot.read_bytes())
+    print("::notice title=Shield defense render::"
+          "Verified seven English tooltips, first-person hand rendering, front and rear third-person poses "
+          "during absorption, and the raised shield from a second player's client.")
+
+
 def lifecycle_checks(password):
     configure_client(3)
     with gradle("runServer", ROOT / "dedicated-restarted.log") as server:
@@ -169,6 +209,8 @@ def lifecycle_checks(password):
                 coordinates = re.findall(r"(-?[0-9]+(?:[.][0-9]+)?(?:[eE][+-]?[0-9]+)?)d", position)
                 if len(coordinates) != 3:
                     raise RuntimeError(f"Could not read the player's position: {position}")
+                defense_pose_checks(console, client, coordinates)
+                expect_hud(client, "the shield to recharge after the pose test", 3)
                 console.command(f"gamemode spectator {PLAYER}")
                 console.command(f"execute in minecraft:the_nether run tp {PLAYER} 0 110 0")
                 wait_for("the player changing dimension",
@@ -198,7 +240,7 @@ def lifecycle_checks(password):
 
 
 def main():
-    for directory in (SERVER, CLIENT, SCREENSHOTS):
+    for directory in (SERVER, CLIENT, OBSERVER_CLIENT, SCREENSHOTS):
         directory.mkdir(parents=True, exist_ok=True)
     password = secrets.token_hex(16)
     (SERVER / "eula.txt").write_text("eula=true\n")
@@ -263,13 +305,13 @@ def main():
     except Exception:
         with contextlib.suppress(OSError):
             ImageGrab.grab().save(SCREENSHOTS / "failed.png")
-        for report in (server_log, client_log, ROOT / "dedicated-restarted.log", ROOT / "client-reconnected.log"):
+        for report in (server_log, client_log, ROOT / "dedicated-restarted.log", ROOT / "client-reconnected.log", ROOT / "observer.log"):
             if report.exists():
                 print(f"--- {report} ---")
                 print("\n".join(report.read_text(errors="replace").splitlines()[-100:]))
         raise
     print("::notice title=Forge client and dedicated server::"
-          "Six filled HUDs and distinct item icons rendered. The HUD disappeared after unequip.")
+          "Seven filled HUDs and distinct item icons rendered. The HUD disappeared after unequip.")
 
 
 if __name__ == "__main__":

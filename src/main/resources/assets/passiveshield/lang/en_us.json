@@ -9,5 +9,7 @@
   "item.passiveshield.gold_shield": "Gold Shield",
   "item.passiveshield.emerald_shield": "Emerald Shield",
   "item.passiveshield.diamond_shield": "Diamond Shield",
-  "item.passiveshield.netherite_shield": "Netherite Shield"
+  "item.passiveshield.netherite_shield": "Netherite Shield",
+  "item.minecraft.shield": "Wooden Shield",
+  "item.passiveshield.stone_shield": "Stone Shield"
 }

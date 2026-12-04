@@ -28,7 +28,7 @@ jobs:
           printf 'eula=true\n' > run-gametest/eula.txt
           bash scripts/ci-check.sh ./gradlew --no-daemon runGameTestServer
           passed=$(grep -cF 'Passive Shield GameTest passed:' run-gametest/logs/latest.log)
-          test "$passed" -eq 5
+          test "$passed" -eq 6
           printf '::notice title=Forge GameTests::%s tests passed on the dedicated server.\n' "$passed"
       - name: Check the HUD and player lifecycle in a Forge client on a dedicated server
         env:
@@ -40,19 +40,19 @@ jobs:
       - name: Check the archive and record its SHA-256
         working-directory: build/libs
         run: |
-          jar tf passiveshield-1.0.0.jar > jar-contents.txt
+          jar tf passiveshield-1.1.0.jar > jar-contents.txt
           grep -Fx 'META-INF/mods.toml' jar-contents.txt
           grep -Fx 'br/com/passiveshield/PassiveShield.class' jar-contents.txt
           grep -Fx 'assets/passiveshield/textures/entity/netherite_shield.png' jar-contents.txt
-          sha256sum passiveshield-1.0.0.jar > passiveshield-1.0.0.jar.sha256
-          cat passiveshield-1.0.0.jar.sha256 >> "$GITHUB_STEP_SUMMARY"
-          printf '::notice title=SHA-256::%s\n' "$(cat passiveshield-1.0.0.jar.sha256)"
+          sha256sum passiveshield-1.1.0.jar > passiveshield-1.1.0.jar.sha256
+          cat passiveshield-1.1.0.jar.sha256 >> "$GITHUB_STEP_SUMMARY"
+          printf '::notice title=SHA-256::%s\n' "$(cat passiveshield-1.1.0.jar.sha256)"
       - uses: actions/upload-artifact@v5
         with:
-          name: passiveshield-1.0.0
+          name: passiveshield-1.1.0
           path: |
-            build/libs/passiveshield-1.0.0.jar
-            build/libs/passiveshield-1.0.0.jar.sha256
+            build/libs/passiveshield-1.1.0.jar
+            build/libs/passiveshield-1.1.0.jar.sha256
           if-no-files-found: error
       - uses: actions/upload-artifact@v5
         if: always()

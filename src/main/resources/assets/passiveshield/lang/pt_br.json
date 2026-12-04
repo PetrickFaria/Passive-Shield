@@ -9,5 +9,7 @@
   "item.passiveshield.gold_shield": "Escudo de Ouro",
   "item.passiveshield.emerald_shield": "Escudo de Esmeralda",
   "item.passiveshield.diamond_shield": "Escudo de Diamante",
-  "item.passiveshield.netherite_shield": "Escudo de Netherita"
+  "item.passiveshield.netherite_shield": "Escudo de Netherita",
+  "item.minecraft.shield": "Escudo de Madeira",
+  "item.passiveshield.stone_shield": "Escudo de Pedra"
 }
