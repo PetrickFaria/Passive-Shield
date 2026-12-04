@@ -1,0 +1,13 @@
+{
+  "itemGroup.passiveshield": "Passive Shield",
+  "tooltip.passiveshield.tier": "Tier: %s",
+  "tooltip.passiveshield.capacity": "Protection: %s hearts",
+  "tooltip.passiveshield.partial": "Recharge delay: %s s",
+  "tooltip.passiveshield.depleted": "Depleted delay: %s s",
+  "tooltip.passiveshield.fill": "Full recharge: %s s",
+  "item.passiveshield.iron_shield": "Iron Shield",
+  "item.passiveshield.gold_shield": "Gold Shield",
+  "item.passiveshield.emerald_shield": "Emerald Shield",
+  "item.passiveshield.diamond_shield": "Diamond Shield",
+  "item.passiveshield.netherite_shield": "Netherite Shield"
+}

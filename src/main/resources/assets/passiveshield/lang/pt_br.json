@@ -1,0 +1,13 @@
+{
+  "itemGroup.passiveshield": "Passive Shield",
+  "tooltip.passiveshield.tier": "Nível: %s",
+  "tooltip.passiveshield.capacity": "Proteção: %s corações",
+  "tooltip.passiveshield.partial": "Espera para regeneração: %s s",
+  "tooltip.passiveshield.depleted": "Espera após esgotamento: %s s",
+  "tooltip.passiveshield.fill": "Regeneração completa: %s s",
+  "item.passiveshield.iron_shield": "Escudo de Ferro",
+  "item.passiveshield.gold_shield": "Escudo de Ouro",
+  "item.passiveshield.emerald_shield": "Escudo de Esmeralda",
+  "item.passiveshield.diamond_shield": "Escudo de Diamante",
+  "item.passiveshield.netherite_shield": "Escudo de Netherita"
+}

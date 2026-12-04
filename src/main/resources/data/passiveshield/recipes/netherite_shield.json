@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "SM"
+  ],
+  "key": {
+    "M": {
+      "item": "minecraft:netherite_ingot"
+    },
+    "S": {
+      "item": "passiveshield:diamond_shield"
+    }
+  },
+  "result": {
+    "item": "passiveshield:netherite_shield"
+  }
+}

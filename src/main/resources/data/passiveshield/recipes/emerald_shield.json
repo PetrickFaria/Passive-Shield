@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "M M",
+    "MSM",
+    " M "
+  ],
+  "key": {
+    "M": {
+      "item": "minecraft:emerald"
+    },
+    "S": {
+      "item": "passiveshield:gold_shield"
+    }
+  },
+  "result": {
+    "item": "passiveshield:emerald_shield"
+  }
+}
