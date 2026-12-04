@@ -18,10 +18,21 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
 import java.text.NumberFormat;
+import java.util.List;
 import java.util.Locale;
 
 @Mod.EventBusSubscriber(modid = PassiveShield.ID, value = Dist.CLIENT)
 public final class ShieldClient {
+    private static final List<BorderPalette> BORDERS = List.of(
+            new BorderPalette(0xFF94643B, 0xFFB58153, 0xFF694325), // Wood
+            new BorderPalette(0xFF777777, 0xFF919191, 0xFF535353), // Stone
+            new BorderPalette(0xFFB8C1C9, 0xFFE4EDF4, 0xFF798894), // Iron
+            new BorderPalette(0xFFE9B824, 0xFFFFD966, 0xFFA97713), // Gold
+            new BorderPalette(0xFF159B49, 0xFF43CB72, 0xFF0B6932), // Emerald
+            new BorderPalette(0xFF25C7C9, 0xFF80E7DE, 0xFF12898D), // Diamond
+            new BorderPalette(0xFF51434E, 0xFF796477, 0xFF382E37)  // Netherite
+    );
+
     private ShieldClient() {}
 
     @Mod.EventBusSubscriber(modid = PassiveShield.ID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.MOD)
@@ -57,13 +68,13 @@ public final class ShieldClient {
 
     private static void render(ForgeGui gui, PoseStack pose, float partialTick, int width, int height) {
         var minecraft = Minecraft.getInstance();
-        if (!ShieldConfig.VISIBLE.get() || minecraft.options.hideGui || minecraft.player == null
-                || ShieldItems.tier(minecraft.player.getOffhandItem()) == 0) {
+        if (!ShieldConfig.VISIBLE.get() || minecraft.options.hideGui || minecraft.player == null) {
             return;
         }
 
+        int tier = ShieldItems.tier(minecraft.player.getOffhandItem());
         var snapshot = ShieldNetwork.clientSnapshot();
-        if (snapshot == null || snapshot.tier() == 0) {
+        if (tier == 0 || snapshot == null || snapshot.tier() == 0) {
             return;
         }
         int barWidth = Math.min(90, width - 4);
@@ -78,11 +89,7 @@ public final class ShieldClient {
         }
         int y = Math.max(2, maxY - ShieldConfig.OFFSET_Y.get());
         int fill = Math.round((barWidth - 4) * snapshot.fraction());
-        int edge = switch (snapshot.stage()) {
-            case DEPLETED -> 0xFF504359;
-            case WAITING -> 0xFF465476;
-            default -> 0xFF324B68;
-        };
+        BorderPalette border = BORDERS.get(tier - 1);
         int blue = switch (snapshot.stage()) {
             case FULL -> 0xFF369DF5;
             case REGENERATING -> 0xFF3288DE;
@@ -91,7 +98,9 @@ public final class ShieldClient {
         };
 
         GuiComponent.fill(pose, x, y, x + barWidth, y + 6, 0xFF10141D);
-        GuiComponent.fill(pose, x + 1, y + 1, x + barWidth - 1, y + 5, edge);
+        GuiComponent.fill(pose, x + 1, y + 1, x + barWidth - 1, y + 5, border.base());
+        GuiComponent.fill(pose, x + 1, y + 1, x + barWidth - 1, y + 2, border.highlight());
+        GuiComponent.fill(pose, x + 1, y + 4, x + barWidth - 1, y + 5, border.shadow());
         GuiComponent.fill(pose, x + 2, y + 2, x + barWidth - 2, y + 4, 0xFF172638);
         if (fill > 0) {
             GuiComponent.fill(pose, x + 2, y + 2, x + 2 + fill, y + 4, blue);
@@ -100,4 +109,6 @@ public final class ShieldClient {
                             ? 0xFF83D6F8 : blue | 0x00303000);
         }
     }
+
+    private record BorderPalette(int base, int highlight, int shadow) {}
 }

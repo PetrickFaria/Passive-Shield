@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import secrets
 import shlex
+import shutil
 import signal
 import socket
 import struct
@@ -18,12 +19,25 @@ ROOT = Path("run-smoke")
 SERVER = ROOT / "server"
 CLIENT = ROOT / "client"
 OBSERVER_CLIENT = ROOT / "observer"
+SINGLEPLAYER_CLIENT = ROOT / "singleplayer"
 SCREENSHOTS = ROOT / "screenshots"
 PLAYER = "ShieldTester"
 OBSERVER = "ShieldObserver"
 PORT = 25575
 PROTECTION_BLUE = (54, 157, 245)
 BORDER = (16, 20, 29)
+EMPTY_FILL = (23, 38, 56)
+STAGE_FILL = {"partial": (39, 105, 165), "waiting": (69, 128, 184),
+              "depleted": EMPTY_FILL, "regenerating": (50, 136, 222), "full": PROTECTION_BLUE}
+MATERIAL_BORDER = {
+    "minecraft:shield": (148, 100, 59),
+    "passiveshield:stone_shield": (119, 119, 119),
+    "passiveshield:iron_shield": (184, 193, 201),
+    "passiveshield:gold_shield": (233, 184, 36),
+    "passiveshield:emerald_shield": (21, 155, 73),
+    "passiveshield:diamond_shield": (37, 199, 201),
+    "passiveshield:netherite_shield": (81, 67, 78),
+}
 ITEMS = [
     "minecraft:shield",
     "passiveshield:stone_shield",
@@ -88,12 +102,17 @@ def launch_settings(role):
 
 
 @contextlib.contextmanager
-def minecraft(role, output, observer=False):
+def minecraft(role, output, observer=False, singleplayer=False):
     vm_args, classpath, main_class, args, environment = launch_settings(role)
     directory = ROOT / role
     if observer:
         args[args.index("--username") + 1] = OBSERVER
         directory = OBSERVER_CLIENT
+    if singleplayer:
+        for option in ("--server", "--port"):
+            index = args.index(option)
+            del args[index:index + 2]
+        directory = SINGLEPLAYER_CLIENT
     java = Path(os.environ["JAVA_HOME"]) / "bin/java"
     command = [str(java), *vm_args, "-cp", classpath, main_class, *args]
     if observer:
@@ -116,7 +135,7 @@ def minecraft(role, output, observer=False):
                     process.wait()
 
 
-def wait_for(description, check, process, seconds):
+def wait_for(description, check, process, seconds, interval=0.5):
     timeout = time.monotonic() + seconds
     while time.monotonic() < timeout:
         if process.poll() is not None:
@@ -124,7 +143,7 @@ def wait_for(description, check, process, seconds):
         result = check()
         if result:
             return result
-        time.sleep(0.5)
+        time.sleep(interval)
     raise TimeoutError(f"Timed out waiting for {description}")
 
 
@@ -146,6 +165,79 @@ def shield_bar(image, scale=2):
                     and pixels.getpixel((x, y - 3 * scale)) == BORDER):
                 return True
     return False
+
+
+def material_hud(image, scale):
+    """Sample the actual HUD while checking its existing centered 90-by-6 outline."""
+    pixels = image.convert("RGB")
+    width, height = pixels.size
+    top = height - 80 * scale
+    center = width // 2
+    if any(pixels.getpixel((center, top + row)) != BORDER for row in (0, 6 * scale - 1)):
+        return None
+    left = center
+    right = center
+    while left > 0 and pixels.getpixel((left - 1, top)) == BORDER:
+        left -= 1
+    while right + 1 < width and pixels.getpixel((right + 1, top)) == BORDER:
+        right += 1
+    # Minecraft rounds the scaled viewport width up at non-integral sizes.
+    if abs(right - left + 1 - 90 * scale) > 2 or abs((left + right) / 2 - center) > 2:
+        return None
+    for row in range(top, top + 6 * scale):
+        if pixels.getpixel((left, row)) != BORDER or pixels.getpixel((right, row)) != BORDER:
+            return None
+    inside = left + 3 * scale
+    fill_row = top + 3 * scale
+    return (pixels.getpixel((left + scale + scale // 2, fill_row)), pixels.getpixel((inside, fill_row)),
+            pixels.getpixel((right - 3 * scale, fill_row)))
+
+
+def expect_material(client, item, stage, description, scale=2, interval=0.5, timeout=32):
+    expected = (MATERIAL_BORDER[item], STAGE_FILL[stage], PROTECTION_BLUE if stage == "full" else EMPTY_FILL)
+
+    def capture():
+        image = ImageGrab.grab()
+        return image if material_hud(image, scale) == expected else None
+
+    return wait_for(description, capture, client, timeout, interval)
+
+
+def check_combat_colors(console, client):
+    wood = "minecraft:shield"
+    iron = "passiveshield:iron_shield"
+    console.command(f"item replace entity {PLAYER} weapon.offhand with {wood}")
+    expect_material(client, wood, "full", "wood border after switching from netherite")
+    console.command("gamerule doFireTick false")
+    console.command(f"execute at {PLAYER} run setblock ~ ~ ~ minecraft:fire")
+    for stage in ("partial", "waiting", "depleted"):
+        frame = expect_material(client, wood, stage, f"wood border during {stage}", interval=0.04)
+        frame.save(SCREENSHOTS / f"hud-wood-{stage}.png")
+    console.command(f"execute at {PLAYER} run setblock ~ ~ ~ minecraft:air")
+    console.command(f"effect give {PLAYER} minecraft:fire_resistance 40 0 true")
+    console.command(f"item replace entity {PLAYER} weapon.offhand with {iron}")
+    frame = expect_material(client, iron, "depleted", "immediate iron border on the empty bar")
+    frame.save(SCREENSHOTS / "hud-iron-depleted.png")
+    if charge(console) != 0:
+        raise RuntimeError("Switching the shield restored protection during the depleted cooldown")
+    frame = expect_material(client, iron, "regenerating", "iron border during blue regeneration")
+    frame.save(SCREENSHOTS / "hud-iron-regenerating.png")
+    expect_material(client, iron, "full", "the recharged iron shield")
+    console.command(f"effect clear {PLAYER} minecraft:fire_resistance")
+
+
+def singleplayer_checks():
+    shutil.copytree(SERVER / "world", SINGLEPLAYER_CLIENT / "saves" / "shield-hud")
+    configure_client(2, SINGLEPLAYER_CLIENT)
+    (SINGLEPLAYER_CLIENT / "check-singleplayer-hud").touch()
+    with minecraft("client", ROOT / "singleplayer.log", singleplayer=True) as client:
+        frame = expect_material(client, "minecraft:shield", "full", "wood HUD in singleplayer", timeout=150)
+        frame.save(SCREENSHOTS / "hud-singleplayer-wood.png")
+        (SINGLEPLAYER_CLIENT / "switch-client-shield").touch()
+        frame = expect_material(client, "passiveshield:gold_shield", "full", "gold HUD with the prior tier snapshot")
+        frame.save(SCREENSHOTS / "hud-singleplayer-gold.png")
+    print("::notice title=Singleplayer shield HUD::Wood and gold frames rendered on the integrated server. "
+          "The gold border updated while the protection snapshot still represented wood.")
 
 
 def configure_client(scale, directory=CLIENT, locale="en_us"):
@@ -230,7 +322,7 @@ def lifecycle_checks(password):
                 remaining_wait = re.search(r" ([0-9]+)$", wait_data)
                 if restored is None or not 0 < restored < 1 or not remaining_wait or not int(remaining_wait[1]):
                     raise RuntimeError(f"The saved charge and cooldown were not restored: {restored}, {wait_data}")
-                expect_hud(client, "a filled shield after reconnect at GUI scale 3", 3).save(
+                expect_material(client, ITEMS[-1], "full", "the netherite border at GUI scale 3", 3).save(
                     SCREENSHOTS / "reconnected-scale-3.png")
 
                 position = player_data(console, "Pos")
@@ -268,7 +360,7 @@ def lifecycle_checks(password):
 
 
 def main():
-    for directory in (SERVER, CLIENT, OBSERVER_CLIENT, SCREENSHOTS):
+    for directory in (SERVER, CLIENT, OBSERVER_CLIENT, SINGLEPLAYER_CLIENT, SCREENSHOTS):
         directory.mkdir(parents=True, exist_ok=True)
     for directory in (CLIENT, OBSERVER_CLIENT):
         for marker in ("check-shield-pose", "shield-pose-passed"):
@@ -303,7 +395,7 @@ def main():
 
                     time.sleep(1)
 
-                    image = expect_hud(client, f"the filled {item} HUD on the client")
+                    image = expect_material(client, item, "full", f"the filled HUD and {item} border")
                     width, height = image.size
                     center = width // 2
                     icon = image.convert("RGB").crop((center - 234, height - 38, center - 202, height - 6))
@@ -314,8 +406,9 @@ def main():
                         raise RuntimeError(f"{item} did not show a distinct off-hand icon")
                     previous_icon = colors
                     image.save(SCREENSHOTS / f"{item.split(':')[1]}.png")
+                check_combat_colors(console, client)
                 console.command(f"item replace entity {PLAYER} weapon.offhand with minecraft:air")
-                wait_for("the HUD to disappear after unequip", lambda: not shield_bar(ImageGrab.grab()), client, 10)
+                wait_for("the entire HUD to disappear after unequip", lambda: material_hud(ImageGrab.grab(), 2) is None, client, 10)
                 ImageGrab.grab().save(SCREENSHOTS / "unequipped.png")
                 # Equip the full shield again, reduce its charge and save the active cooldown.
                 console.command(f"item replace entity {PLAYER} weapon.offhand with {ITEMS[-1]}")
@@ -333,16 +426,18 @@ def main():
                 wait_for("the client to disconnect", lambda: not active_player(console), server, 20)
                 stop_server(server, console)
         lifecycle_checks(password)
+        singleplayer_checks()
     except Exception:
         with contextlib.suppress(OSError):
             ImageGrab.grab().save(SCREENSHOTS / "failed.png")
-        for report in (server_log, client_log, ROOT / "dedicated-restarted.log", ROOT / "client-reconnected.log", ROOT / "observer.log"):
+        for report in (server_log, client_log, ROOT / "dedicated-restarted.log", ROOT / "client-reconnected.log", ROOT / "observer.log", ROOT / "singleplayer.log"):
             if report.exists():
                 print(f"--- {report} ---")
                 print("\n".join(report.read_text(errors="replace").splitlines()[-100:]))
         raise
     print("::notice title=Forge client and dedicated server::"
-          "Seven filled HUDs and distinct item icons rendered. The HUD disappeared after unequip.")
+          "Seven material borders shared the same blue fill. The outline held its size and position across scales; "
+          "borders rendered during partial, waiting, depleted and regenerating states and disappeared on unequip.")
 
 
 if __name__ == "__main__":
