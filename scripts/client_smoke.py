@@ -10,6 +10,8 @@ import signal
 import socket
 import struct
 import subprocess
+import tempfile
+import traceback
 import time
 from xml.etree import ElementTree
 
@@ -243,7 +245,7 @@ def singleplayer_checks():
 def configure_client(scale, directory=CLIENT, locale="en_us"):
     (directory / "options.txt").write_text(
         f"version:3120\nlang:{locale}\nguiScale:{scale}\nfullscreen:true\npauseOnLostFocus:false\n"
-        "renderDistance:3\nsimulationDistance:3\nshowSubtitles:false\n"
+        "renderDistance:3\nsimulationDistance:3\nshowSubtitles:false\nsoundCategory_master:0.0\n"
     )
 
 
@@ -433,12 +435,37 @@ def main():
         for report in (server_log, client_log, ROOT / "dedicated-restarted.log", ROOT / "client-reconnected.log", ROOT / "observer.log", ROOT / "singleplayer.log"):
             if report.exists():
                 print(f"--- {report} ---")
-                print("\n".join(report.read_text(errors="replace").splitlines()[-100:]))
+                lines = report.read_text(errors="replace").splitlines()
+                print("\n".join(line[:350] for line in lines[-30:]))
         raise
     print("::notice title=Forge client and dedicated server::"
           "Seven material borders shared the same blue fill. The outline held its size and position across scales; "
           "borders rendered during partial, waiting, depleted and regenerating states and disappeared on unequip.")
 
 
+def run_smoke():
+    try:
+        main()
+    except (TimeoutError, RuntimeError) as error:
+        # Forge 43's SecureJarHandler may lose its shared ZIP channel after a thread interrupt.
+        # https://github.com/McModLauncher/securejarhandler/issues/37
+        if isinstance(error, RuntimeError) and not str(error).startswith("Minecraft exited"):
+            raise
+        unavailable_class = re.compile(
+            r"ClassNotFoundException: (?:net\.minecraft\.CrashReportCategory|com\.mojang\.blaze3d\.audio\.SoundBuffer)"
+        )
+        if not any(unavailable_class.search(log.read_text(errors="replace")) for log in ROOT.glob("*.log")):
+            raise
+        traceback.print_exc()
+        prior = Path(tempfile.mkdtemp(prefix="forge-smoke-", dir=ROOT.parent))
+        ROOT.rename(prior / "attempt")
+        print("::warning title=Forge startup race::Retrying graphical checks after SecureJarHandler lost its JAR channel.")
+        try:
+            main()
+        finally:
+            for log in (prior / "attempt").glob("*.log"):
+                shutil.copy2(log, ROOT / ("first-attempt-" + log.name))
+
+
 if __name__ == "__main__":
-    main()
+    run_smoke()
