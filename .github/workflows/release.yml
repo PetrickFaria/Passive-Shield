@@ -12,7 +12,7 @@ permissions:
   actions: read
   contents: write
 
-concurrency: release-v1.1.1
+concurrency: release-v1.1.2
 
 jobs:
   release:
@@ -35,14 +35,14 @@ jobs:
             '
       - uses: actions/download-artifact@v5
         with:
-          name: passiveshield-1.1.1
+          name: passiveshield-1.1.2
           run-id: ${{ inputs.build_run }}
           github-token: ${{ github.token }}
       - name: Publish the tested JAR
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha256sum -c passiveshield-1.1.1.jar.sha256
-          gh release create v1.1.1 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title 'Passive Shield 1.1.1' --generate-notes \
-            passiveshield-1.1.1.jar passiveshield-1.1.1.jar.sha256
+          sha256sum -c passiveshield-1.1.2.jar.sha256
+          gh release create v1.1.2 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title 'Passive Shield 1.1.2' --generate-notes \
+            passiveshield-1.1.2.jar passiveshield-1.1.2.jar.sha256

@@ -1,6 +1,7 @@
 package br.com.passiveshield.client;
 
 import br.com.passiveshield.PassiveShield;
+import br.com.passiveshield.ShieldItems;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.ShieldModel;
@@ -42,8 +43,13 @@ public final class ShieldItemRenderer extends BlockEntityWithoutLevelRenderer {
         if (model == null) {
             model = new ShieldModel(minecraft.getEntityModels().bakeLayer(ModelLayers.SHIELD));
         }
-        ResourceLocation item = ForgeRegistries.ITEMS.getKey(stack.getItem());
-        ResourceLocation texture = new ResourceLocation(PassiveShield.ID, "textures/entity/" + item.getPath() + ".png");
+        ResourceLocation texture;
+        if (transform == ItemTransforms.TransformType.GUI) {
+            texture = ShieldGuiTextures.forTier(ShieldItems.tier(stack));
+        } else {
+            ResourceLocation item = ForgeRegistries.ITEMS.getKey(stack.getItem());
+            texture = new ResourceLocation(PassiveShield.ID, "textures/entity/" + item.getPath() + ".png");
+        }
         var consumer = ItemRenderer.getFoilBufferDirect(buffers, model.renderType(texture), true, stack.hasFoil());
         pose.pushPose();
         pose.scale(1.0F, -1.0F, -1.0F);

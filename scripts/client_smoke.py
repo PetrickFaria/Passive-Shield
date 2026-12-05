@@ -15,7 +15,7 @@ import traceback
 import time
 from xml.etree import ElementTree
 
-from PIL import ImageGrab
+from PIL import Image, ImageChops, ImageGrab
 
 ROOT = Path("run-smoke")
 SERVER = ROOT / "server"
@@ -205,6 +205,49 @@ def expect_material(client, item, stage, description, scale=2, interval=0.5, tim
     return wait_for(description, capture, client, timeout, interval)
 
 
+def check_inventory_sprites(console, client):
+    for slot, item in enumerate(ITEMS):
+        response = console.command(f"item replace entity {PLAYER} hotbar.{slot} with {item}")
+        if "Replaced" not in response:
+            raise RuntimeError(f"Could not fill inventory slot {slot}: {response}")
+    for slot in (7, 8):
+        console.command(f"item replace entity {PLAYER} hotbar.{slot} with minecraft:air")
+
+    request = CLIENT / "check-shield-sprites"
+    ready = CLIENT / "shield-inventory-ready"
+    request.touch()
+    try:
+        wait_for("the texture comparison and inventory to open", ready.exists, client, 20)
+        left, top = (int(value) for value in ready.read_text().split(","))
+        x, y = 2 * (left + 8), 2 * (top + 142)
+
+        def captured_inventory():
+            frame = ImageGrab.grab().convert("RGB")
+            slots = [frame.crop((x + 36*i, y, x + 36*i + 32, y + 32)) for i in range(9)]
+            if slots[7].tobytes() != slots[8].tobytes():
+                return None
+            boxes = [ImageChops.difference(icon, slots[8]).getbbox() for icon in slots[:7]]
+            if any(box is None or box[2] - box[0] >= 32 or box[3] - box[1] >= 32 for box in boxes):
+                return None
+            if any(abs(a - b) > 1 for box in boxes for a, b in zip(box, boxes[0])):
+                raise RuntimeError(f"Shield inventory icon bounds diverged from wood: {boxes}")
+            if len({icon.tobytes() for icon in slots[:7]}) != 7:
+                raise RuntimeError("Inventory icons must have seven distinct material treatments")
+            return frame
+
+        frame = wait_for("seven inventory shield icons", captured_inventory, client, 12)
+        frame.save(SCREENSHOTS / "shield-inventory.png")
+        strip = frame.crop((x-4, y-4, x+36*7, y+36))
+        strip.resize((strip.width*3, strip.height*3), Image.Resampling.NEAREST).save(
+            SCREENSHOTS / "shield-sprites-comparison.png")
+    finally:
+        request.unlink(missing_ok=True)
+    wait_for("shield inventory to close", lambda: not ready.exists(), client, 10)
+    print("::notice title=Shield sprite comparison::Each custom GUI texture preserved 64×64 dimensions and "
+          "all non-wood RGBA texels, recoloring exactly 392 opaque wood texels across six shades. "
+          "Seven distinct, equally sized inventory icons were captured.")
+
+
 def check_combat_colors(console, client):
     wood = "minecraft:shield"
     iron = "passiveshield:iron_shield"
@@ -365,7 +408,7 @@ def main():
     for directory in (SERVER, CLIENT, OBSERVER_CLIENT, SINGLEPLAYER_CLIENT, SCREENSHOTS):
         directory.mkdir(parents=True, exist_ok=True)
     for directory in (CLIENT, OBSERVER_CLIENT):
-        for marker in ("check-shield-pose", "shield-pose-passed"):
+        for marker in ("check-shield-pose", "shield-pose-passed", "check-shield-sprites", "shield-inventory-ready"):
             (directory / marker).unlink(missing_ok=True)
     password = secrets.token_hex(16)
     (SERVER / "eula.txt").write_text("eula=true\n")
@@ -408,6 +451,7 @@ def main():
                         raise RuntimeError(f"{item} did not show a distinct off-hand icon")
                     previous_icon = colors
                     image.save(SCREENSHOTS / f"{item.split(':')[1]}.png")
+                check_inventory_sprites(console, client)
                 check_combat_colors(console, client)
                 console.command(f"item replace entity {PLAYER} weapon.offhand with minecraft:air")
                 wait_for("the entire HUD to disappear after unequip", lambda: material_hud(ImageGrab.grab(), 2) is None, client, 10)

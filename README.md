@@ -37,6 +37,11 @@ reiniciam essa duração. A mão secundária permanece na pose normal em primeir
 pessoa, e o uso legítimo de itens tem prioridade sobre a pose do escudo.
 Atualize cliente e servidor juntos para usar o novo protocolo de rede.
 
+Os ícones dos seis escudos de material reutilizam a textura do escudo de
+madeira carregada pelo jogo. Apenas os seis tons opacos das tábuas recebem
+outras cores na interface. A textura usada nas mãos e no mundo segue o
+modelo 3D já existente.
+
 A HUD usa preenchimento azul e um contorno escuro. A borda interna segue o
 material do escudo na mão secundária e permanece visível com a barra vazia.
 
@@ -68,7 +73,7 @@ de interface. Confira o inventário, a aba criativa e cada modelo em primeira
 e terceira pessoa. Em um servidor dedicado, reconecte durante a espera, altere
 de dimensão e morra com um escudo equipado para conferir a sincronização.
 
-A compilação gera `build/libs/passiveshield-1.1.1.jar`. O workflow **Build and test** envia o
+A compilação gera `build/libs/passiveshield-1.1.2.jar`. O workflow **Build and test** envia o
 JAR, o SHA-256 e as capturas do teste visual como artefatos. Após aprovar os
 resultados, execute **Publish release** em `main` com o ID da execução aprovada.
-O workflow publica o mesmo artefato em `v1.1.1` sem recompilar o mod.
+O workflow publica o mesmo artefato em `v1.1.2` sem recompilar o mod.
