@@ -15,7 +15,7 @@ import traceback
 import time
 from xml.etree import ElementTree
 
-from PIL import Image, ImageChops, ImageGrab
+from PIL import Image, ImageChops, ImageDraw, ImageGrab
 
 ROOT = Path("run-smoke")
 SERVER = ROOT / "server"
@@ -237,6 +237,8 @@ def check_inventory_sprites(console, client):
 
         frame = wait_for("seven inventory shield icons", captured_inventory, client, 12)
         frame.save(SCREENSHOTS / "shield-inventory.png")
+        for tier in range(len(ITEMS)):
+            frame.crop((x+36*tier, y, x+36*tier+32, y+32)).save(SCREENSHOTS / f"inventory-tier-{tier+1}.png")
         strip = frame.crop((x-4, y-4, x+36*7, y+36))
         strip.resize((strip.width*3, strip.height*3), Image.Resampling.NEAREST).save(
             SCREENSHOTS / "shield-sprites-comparison.png")
@@ -245,7 +247,8 @@ def check_inventory_sprites(console, client):
     wait_for("shield inventory to close", lambda: not ready.exists(), client, 10)
     print("::notice title=Shield sprite comparison::Each custom GUI texture preserved 64×64 dimensions and "
           "all non-wood RGBA texels, recoloring exactly 392 opaque wood texels across six shades. "
-          "Seven distinct, equally sized inventory icons were captured.")
+          "Seven distinct, equally sized inventory icons were captured. "
+          "The 3D model selected the same texture in every item transform, including the enchantment pass.")
 
 
 def check_combat_colors(console, client):
@@ -321,6 +324,62 @@ def stop_server(server, console):
         raise RuntimeError("The dedicated server failed to save and shut down")
 
 
+POSE_FRAMES = ("first-person", "third-person-back", "third-person-front")
+POSE_MARKERS = ("check-shield-pose", "shield-pose-passed", "shield-preview-idle", "shield-preview-main")
+
+
+def start_pose_capture(directory, idle=False, main_hand=False):
+    for marker in POSE_MARKERS:
+        (directory / marker).unlink(missing_ok=True)
+    for frame in (*POSE_FRAMES, "first-person-main", "multiplayer-observer"):
+        (directory / "screenshots" / f"shield-{frame}.png").unlink(missing_ok=True)
+    if idle:
+        (directory / "shield-preview-idle").touch()
+    if main_hand:
+        (directory / "shield-preview-main").touch()
+    (directory / "check-shield-pose").touch()
+
+
+def collect_pose_capture(directory, process, frames, destination, prefix):
+    wait_for(f"{prefix} model renders", (directory / "shield-pose-passed").exists, process, 27)
+    destination.mkdir(parents=True, exist_ok=True)
+    for frame in frames:
+        screenshot = directory / "screenshots" / f"shield-{frame}.png"
+
+        def complete_image():
+            try:
+                with Image.open(screenshot) as captured:
+                    captured.load()
+                    return captured.copy()
+            except (FileNotFoundError, OSError):
+                return None
+
+        captured = wait_for(frame + " screenshot", complete_image, process, 10)
+        captured.save(destination / f"{prefix}-{frame}.png")
+    (directory / "check-shield-pose").unlink()
+
+
+def shield_comparison():
+    names = ("Madeira", "Pedra", "Ferro", "Ouro", "Esmeralda", "Diamante", "Netherita")
+    columns = ("Inventário", "Primeira pessoa", "Terceira pessoa", "Defesa automática")
+    frames = ("idle-first-person", "idle-third-person-front", "defense-third-person-front")
+    sheet = Image.new("RGB", (1160, 7 * 171 + 45), (26, 30, 38))
+    draw = ImageDraw.Draw(sheet)
+    for index, label in enumerate(columns):
+        draw.text((16 + index * 290, 16), label, fill=(240, 244, 248))
+    for tier, (item, name) in enumerate(zip(ITEMS, names), start=1):
+        y = 35 + (tier - 1) * 171
+        draw.text((16, y + 5), f"{tier}. {name}", fill=(240, 244, 248))
+        with Image.open(SCREENSHOTS / f"inventory-tier-{tier}.png") as icon:
+            sheet.paste(icon.resize((96, 96), Image.Resampling.NEAREST), (103, y + 35))
+        for column, frame in enumerate(frames, start=1):
+            path = SCREENSHOTS / "shield-models" / item.split(":")[1] / (frame + ".png")
+            with Image.open(path) as shot:
+                shot.thumbnail((284, 160), Image.Resampling.LANCZOS)
+                sheet.paste(shot, (column * 290, y))
+    sheet.save(SCREENSHOTS / "shield-model-comparison.png")
+
+
 def defense_pose_checks(console, client, coordinates):
     configure_client(2, OBSERVER_CLIENT, "pt_br")
     with minecraft("client", ROOT / "observer.log", observer=True) as observer:
@@ -330,29 +389,58 @@ def defense_pose_checks(console, client, coordinates):
         console.command(f"tp {OBSERVER} {x} {y} {z + 4} 180 0")
         console.command(f"tp {PLAYER} {x} {y} {z} 0 0")
         time.sleep(2)  # Allow the observing client to load chunks and start tracking the target.
-        (CLIENT / "check-shield-pose").touch()
-        (OBSERVER_CLIENT / "check-shield-pose").touch()
-        console.command(f"effect clear {PLAYER} minecraft:fire_resistance")
-        console.command(f"execute at {PLAYER} run setblock ~ ~ ~ minecraft:fire")
-        local_passed = CLIENT / "shield-pose-passed"
-        observer_passed = OBSERVER_CLIENT / "shield-pose-passed"
-        wait_for("the defending player to render all three camera modes during absorption",
-                 local_passed.exists, client, 20)
-        wait_for("another client to render the defending player's raised shield", observer_passed.exists, observer, 20)
-        console.command(f"execute at {PLAYER} run setblock ~ ~ ~ minecraft:air")
-        console.command(f"effect give {PLAYER} minecraft:fire_resistance 30 0 true")
-        for directory, shots in (
-            (CLIENT, ["first-person", "third-person-back", "third-person-front"]),
-            (OBSERVER_CLIENT, ["multiplayer-observer"]),
-        ):
-            for shot in shots:
-                screenshot = directory / "screenshots" / f"shield-{shot}.png"
-                wait_for(shot + " screenshot", lambda: screenshot.exists() and screenshot.stat().st_size > 0,
-                         client, 10)
-                (SCREENSHOTS / screenshot.name).write_bytes(screenshot.read_bytes())
-    print("::notice title=Shield defense render::"
-          "Verified seven English and Brazilian Portuguese tooltips, first-person hand rendering, front and rear third-person poses "
-          "during absorption, and the raised shield from a second player's client.")
+        for item in ITEMS:
+            name = item.split(":")[1]
+            destination = SCREENSHOTS / "shield-models" / name
+            console.command(f"item replace entity {PLAYER} weapon.offhand with minecraft:air")
+            console.command(f"item replace entity {PLAYER} weapon.mainhand with {item}")
+            time.sleep(0.8)
+            start_pose_capture(CLIENT, idle=True, main_hand=True)
+            collect_pose_capture(CLIENT, client, ("first-person-main",), destination, "idle")
+
+            console.command(f"item replace entity {PLAYER} weapon.mainhand with minecraft:air")
+            console.command(f"item replace entity {PLAYER} weapon.offhand with {item}")
+            expect_material(client, item, "full", f"full charge before capturing {item}", scale=3)
+            start_pose_capture(CLIENT, idle=True)
+            collect_pose_capture(CLIENT, client, POSE_FRAMES, destination, "idle")
+
+            start_pose_capture(CLIENT)
+            start_pose_capture(OBSERVER_CLIENT)
+            console.command(f"effect clear {PLAYER} minecraft:fire_resistance")
+            console.command(f"execute at {PLAYER} run setblock ~ ~ ~ minecraft:fire")
+            local_passed = CLIENT / "shield-pose-passed"
+            observer_passed = OBSERVER_CLIENT / "shield-pose-passed"
+            wait_for("the defending player to render all three camera modes during absorption",
+                     local_passed.exists, client, 20, interval=0.1)
+            wait_for("another client to render the defending player's raised shield",
+                     observer_passed.exists, observer, 20, interval=0.1)
+            console.command(f"execute at {PLAYER} run setblock ~ ~ ~ minecraft:air")
+            console.command(f"effect give {PLAYER} minecraft:fire_resistance 30 0 true")
+            collect_pose_capture(CLIENT, client, POSE_FRAMES, destination, "defense")
+            collect_pose_capture(OBSERVER_CLIENT, observer, ("multiplayer-observer",), destination, "defense")
+    shield_comparison()
+    print("::notice title=Shield defense render::Verified all seven shields in both first-person hands, "
+          "front and rear third-person views at rest and during absorption, and the raised shields from "
+          "a second player's client. English and Brazilian Portuguese tooltips passed.")
+
+
+def capture_world_items(console):
+    item = '{id:"passiveshield:netherite_shield",Count:1b,tag:{Enchantments:[{id:"minecraft:unbreaking",lvl:1s}]}}'
+    tag = 'Tags:["shield_render_fixture"]'
+    fixtures = (
+        ('item', '~0.3 ~0.1 ~2', f'{tag},Item:{item},PickupDelay:32767s,NoGravity:1b'),
+        ('item_frame', '~-1 ~1 ~3', f'{tag},Facing:2b,Fixed:1b,Item:{item}'),
+        ('armor_stand', '~1.3 ~ ~3', f'{tag},ShowArms:1b,Rotation:[180f,0f],HandItems:[{{}},{item}]'),
+    )
+    try:
+        for entity, position, properties in fixtures:
+            result = console.command(f"execute at {PLAYER} run summon minecraft:{entity} {position} {{{properties}}}")
+            if "Summoned new" not in result:
+                raise RuntimeError(f"Could not create the {entity} model fixture: {result}")
+        time.sleep(1)
+        ImageGrab.grab().save(SCREENSHOTS / "shield-ground-frame-and-armor-stand.png")
+    finally:
+        console.command("kill @e[tag=shield_render_fixture]")
 
 
 def lifecycle_checks(password):
@@ -375,6 +463,7 @@ def lifecycle_checks(password):
                 if len(coordinates) != 3:
                     raise RuntimeError(f"Could not read the player's position: {position}")
                 defense_pose_checks(console, client, coordinates)
+                capture_world_items(console)
                 expect_hud(client, "the shield to recharge after the pose test", 3)
                 console.command(f"gamemode spectator {PLAYER}")
                 console.command(f"execute in minecraft:the_nether run tp {PLAYER} 0 110 0")
@@ -408,7 +497,7 @@ def main():
     for directory in (SERVER, CLIENT, OBSERVER_CLIENT, SINGLEPLAYER_CLIENT, SCREENSHOTS):
         directory.mkdir(parents=True, exist_ok=True)
     for directory in (CLIENT, OBSERVER_CLIENT):
-        for marker in ("check-shield-pose", "shield-pose-passed", "check-shield-sprites", "shield-inventory-ready"):
+        for marker in (*POSE_MARKERS, "check-shield-sprites", "shield-inventory-ready"):
             (directory / marker).unlink(missing_ok=True)
     password = secrets.token_hex(16)
     (SERVER / "eula.txt").write_text("eula=true\n")

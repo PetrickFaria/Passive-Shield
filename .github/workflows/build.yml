@@ -41,22 +41,22 @@ jobs:
       - name: Check the archive and record its SHA-256
         working-directory: build/libs
         run: |
-          jar tf passiveshield-1.1.2.jar > jar-contents.txt
+          jar tf passiveshield-1.1.3.jar > jar-contents.txt
           grep -Fx 'META-INF/mods.toml' jar-contents.txt
           grep -Fx 'br/com/passiveshield/PassiveShield.class' jar-contents.txt
           grep -Fx 'br/com/passiveshield/client/ShieldGuiTextures.class' jar-contents.txt
           grep -Fx 'assets/passiveshield/textures/entity/netherite_shield.png' jar-contents.txt
           grep -Fx 'assets/passiveshield/textures/entity/stone_shield.png' jar-contents.txt
           grep -Fx 'data/passiveshield/advancements/recipes/combat/stone_shield.json' jar-contents.txt
-          sha256sum passiveshield-1.1.2.jar > passiveshield-1.1.2.jar.sha256
-          cat passiveshield-1.1.2.jar.sha256 >> "$GITHUB_STEP_SUMMARY"
-          printf '::notice title=SHA-256::%s\n' "$(cat passiveshield-1.1.2.jar.sha256)"
+          sha256sum passiveshield-1.1.3.jar > passiveshield-1.1.3.jar.sha256
+          cat passiveshield-1.1.3.jar.sha256 >> "$GITHUB_STEP_SUMMARY"
+          printf '::notice title=SHA-256::%s\n' "$(cat passiveshield-1.1.3.jar.sha256)"
       - uses: actions/upload-artifact@v5
         with:
-          name: passiveshield-1.1.2
+          name: passiveshield-1.1.3
           path: |
-            build/libs/passiveshield-1.1.2.jar
-            build/libs/passiveshield-1.1.2.jar.sha256
+            build/libs/passiveshield-1.1.3.jar
+            build/libs/passiveshield-1.1.3.jar.sha256
           if-no-files-found: error
       - uses: actions/upload-artifact@v5
         if: always()

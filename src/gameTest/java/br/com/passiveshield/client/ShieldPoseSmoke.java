@@ -29,6 +29,8 @@ public final class ShieldPoseSmoke {
     private static final String TARGET = "ShieldTester";
     private static final String OBSERVER = "ShieldObserver";
     private static final Path REQUEST = Path.of("check-shield-pose");
+    private static final Path IDLE = Path.of("shield-preview-idle");
+    private static final Path MAIN_HAND = Path.of("shield-preview-main");
     private static final Path DONE = Path.of("shield-pose-passed");
     private static String rendered;
     private static boolean tooltipsChecked;
@@ -39,9 +41,10 @@ public final class ShieldPoseSmoke {
     public static void firstPerson(RenderHandEvent event) {
         var minecraft = Minecraft.getInstance();
         var player = minecraft.player;
+        var hand = Files.exists(MAIN_HAND) ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
         if (player == null || !running() || !player.getGameProfile().getName().equals(TARGET)
                 || !minecraft.options.getCameraType().isFirstPerson()
-                || event.getHand() != InteractionHand.OFF_HAND || ShieldItems.tier(event.getItemStack()) == 0) {
+                || event.getHand() != hand || ShieldItems.tier(event.getItemStack()) == 0) {
             return;
         }
 
@@ -49,8 +52,9 @@ public final class ShieldPoseSmoke {
             checkTooltips(false);
             tooltipsChecked = true;
         }
-        if (ShieldNetwork.hasClientPose(player.getId()) && !player.isUsingItem() && !player.isBlocking()) {
-            rendered = "first-person";
+        boolean idle = Files.exists(IDLE);
+        if (ShieldNetwork.hasClientPose(player.getId()) != idle && !player.isUsingItem() && !player.isBlocking()) {
+            rendered = hand == InteractionHand.MAIN_HAND ? "first-person-main" : "first-person";
         }
     }
 
@@ -58,15 +62,16 @@ public final class ShieldPoseSmoke {
     public static void thirdPerson(RenderPlayerEvent.Post event) {
         var mc = Minecraft.getInstance();
         var target = event.getEntity();
+        boolean idle = Files.exists(IDLE);
         if (!running() || mc.player == null || !target.getGameProfile().getName().equals(TARGET)
-                || !ShieldNetwork.hasClientPose(target.getId()) || target.isUsingItem() || target.isBlocking()) {
+                || ShieldNetwork.hasClientPose(target.getId()) == idle || target.isUsingItem() || target.isBlocking()) {
             return;
         }
         var model = event.getRenderer().getModel();
         boolean left = target.getMainArm() == HumanoidArm.RIGHT;
         var armPose = left ? model.leftArmPose : model.rightArmPose;
         float pitch = (left ? model.leftArm : model.rightArm).xRot;
-        if (armPose != HumanoidModel.ArmPose.BLOCK || pitch > -0.5F) {
+        if (idle ? armPose == HumanoidModel.ArmPose.BLOCK : armPose != HumanoidModel.ArmPose.BLOCK || pitch > -0.5F) {
             return;
         }
         if (target == mc.player) {
@@ -100,7 +105,7 @@ public final class ShieldPoseSmoke {
         if (frame == null) {
             // Retry the whole camera change when the active pose ended between frames.
             if (mc.player.getGameProfile().getName().equals(TARGET)
-                    && !ShieldNetwork.hasClientPose(mc.player.getId())) {
+                    && !Files.exists(IDLE) && !ShieldNetwork.hasClientPose(mc.player.getId())) {
                 mc.options.setCameraType(CameraType.FIRST_PERSON);
             }
             return;

@@ -1,11 +1,22 @@
 package br.com.passiveshield.client;
 
 import br.com.passiveshield.PassiveShield;
+import br.com.passiveshield.ShieldItems;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.block.model.ItemTransforms;
 import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.NonNullList;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.extensions.common.IClientItemExtensions;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -14,6 +25,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -39,6 +51,7 @@ public final class ShieldSpriteSmoke {
         try {
             if (Files.exists(REQUEST) && !Files.exists(READY) && minecraft.screen == null) {
                 checkTextures(minecraft);
+                checkModelRenderTypes();
                 var inventory = new InventoryScreen(minecraft.player);
                 minecraft.setScreen(inventory);
                 Files.writeString(READY, inventory.getGuiLeft() + "," + inventory.getGuiTop());
@@ -88,6 +101,45 @@ public final class ShieldSpriteSmoke {
                 require(shades.get(WOOD.get(5)) == LIGHTEST[tier - 2], "Unexpected material palette for tier " + tier);
             }
         }
+    }
+
+    private static void checkModelRenderTypes() {
+        var items = NonNullList.<ItemStack>create();
+        ShieldItems.TAB.fillItemList(items);
+        for (int tier = 2; tier <= items.size(); tier++) {
+            var stack = items.get(tier - 1);
+            var texture = ShieldGuiTextures.forTier(tier);
+            var expected = RenderType.entitySolid(texture);
+            var renderer = IClientItemExtensions.of(stack).getCustomRenderer();
+            for (var transform : ItemTransforms.TransformType.values()) {
+                var types = recordRender(renderer, stack, transform);
+                require(types.contains(expected), "The model did not use the approved tier " + tier + " texture for " + transform);
+            }
+            var enchanted = stack.copy();
+            enchanted.enchant(Enchantments.UNBREAKING, 1);
+            var types = recordRender(renderer, enchanted, ItemTransforms.TransformType.FIXED);
+            require(types.contains(expected) && types.contains(RenderType.glintDirect()),
+                    "The enchantment overlay must retain the material texture for tier " + tier);
+        }
+    }
+
+    private static List<RenderType> recordRender(BlockEntityWithoutLevelRenderer renderer,
+                                                 ItemStack stack, ItemTransforms.TransformType transform) {
+        var buffers = new ArrayList<BufferBuilder>();
+        var types = new ArrayList<RenderType>();
+        renderer.renderByItem(stack, transform, new PoseStack(), type -> {
+            var builder = new BufferBuilder(2048);
+            builder.begin(type.mode(), type.format());
+            buffers.add(builder);
+            types.add(type);
+            return builder;
+        }, 0xf000f0, OverlayTexture.NO_OVERLAY);
+        for (var buffer : buffers) {
+            var rendered = buffer.end();
+            require(rendered.drawState().vertexCount() > 0, "Missing geometry for " + transform);
+            rendered.release();
+        }
+        return types;
     }
 
     private static int brightness(int abgr) {
